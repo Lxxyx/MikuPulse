@@ -7,7 +7,8 @@ Set-Location $root
 $stage = Join-Path $root 'build\payload'
 $publish = Join-Path $root 'build\publish'
 New-Item -ItemType Directory -Force $stage, $publish, "$root\release" | Out-Null
-& "$PSScriptRoot\art.ps1" -Destination $stage
+& "$PSScriptRoot\app-icon.ps1"
+Copy-Item assets\Chibi.png "$stage\Chibi.png" -Force
 Copy-Item assets\Default.png "$stage\Default.png" -Force
 
 Copy-Item assets\flags $stage -Recurse -Force
@@ -30,7 +31,7 @@ $fps = $compile.Replace('Panel.obj','Fps.obj').Replace('Panel.exe','Fps.exe').Re
 if ($LASTEXITCODE) { throw 'FPS build failed' }
 
 # Only distribute the explicitly selected payload. No local profiles or diagnostics.
-$payload = 'Panel.exe','Fps.exe','Default.png','icons','flags','Wallpapers' | ForEach-Object { Join-Path $stage $_ }
+$payload = 'Panel.exe','Fps.exe','Default.png','Chibi.png','icons','flags' | ForEach-Object { Join-Path $stage $_ }
 Compress-Archive -Path $payload -DestinationPath build\Panel.zip -Force
 dotnet publish src\Studio\DalanStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$Version -p:DebugType=None -o $publish
 if ($LASTEXITCODE) { throw 'GUI publish failed' }
@@ -39,7 +40,8 @@ if ($LASTEXITCODE) { throw 'GUI publish failed' }
 Add-Type -AssemblyName System.Drawing
 foreach ($layout in 0,1,2) {
     $services = if ($layout -eq 1) { 255 } else { 15 }
-    "$layout 255 50 74 0 0 default draft id 100 $services 3 0 0" | Set-Content "$stage\draft.txt" -Encoding ascii
+    $image = if ($layout -eq 1) { 'chibi' } else { 'default' }
+    "$layout 255 50 74 0 0 $image draft id 100 $services 3 0 0" | Set-Content "$stage\draft.txt" -Encoding ascii
     $result = Start-Process "$stage\Panel.exe" -ArgumentList '/draft' -WindowStyle Hidden -PassThru -Wait
     if ($result.ExitCode) { throw "Preview failed for layout $layout" }
     $bitmap = [Drawing.Image]::FromFile("$stage\draft.jpg")

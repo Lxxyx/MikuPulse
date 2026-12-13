@@ -41,12 +41,15 @@ struct Display {
                layout >= 0 && layout <= 2 && mask >= 0 && mask <= 255 && crop >= 0 && crop <= 100 &&
                shade >= 0 && shade <= 100 && (right == 0 || right == 1) && accent >= 0 &&
                accent < 5 &&
-               (image == "default" ||
+               (image == "default" || image == "chibi" ||
                 (image.size() == 32 &&
                  image.find_first_not_of("0123456789abcdef") == string::npos));
     }
 
     wstring wallpaper() const {
+        if (image == "chibi") {
+            return L"Chibi.png";
+        }
         return image == "default" ? L"Default.png"
                                   : L"Wallpapers\\" + wstring(image.begin(), image.end()) + L".png";
     }

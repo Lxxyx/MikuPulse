@@ -50,13 +50,7 @@ public partial class MainWindow : Window
             if (File.Exists(Catalog))
                 items.AddRange(JsonSerializer.Deserialize<List<Preset>>(File.ReadAllText(Catalog))!);
             if (items.Count == 0)
-            {
                 items.Add(new Preset { Name = "初音 · 横排" });
-                items.Add(new Preset { Name = "暮山 · 双列", Layout = 1, Accent = 3, Image = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Scale = 100, Crop = 50 });
-                items.Add(new Preset { Name = "星轨 · 纯壁纸", Layout = 2, Accent = 2, Image = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Scale = 100, Crop = 50 });
-                items.Add(new Preset { Name = "碧海 · 横排", Image = "cccccccccccccccccccccccccccccccc", Accent = 1, Scale = 100 });
-                Store();
-            }
             Preset.ActiveId = items[0].Id;
             if (File.Exists("active.txt"))
             {
@@ -69,11 +63,33 @@ public partial class MainWindow : Window
                     Preset.ActiveId = fields[8];
                 }
             }
+            UpgradeTemplates();
             Switch(items.FirstOrDefault(p => p.Current) ?? items[0]);
             UpdateStatus();
             monitor.Start();
         });
         Closing += (_, e) => e.Cancel = !Discard();
+    }
+
+    const string Chibi = "chibi";
+
+    // 仅首次升级时替换未改动的出厂样例。已编辑、正在使用或用户新建的预设原样保留。
+    void UpgradeTemplates()
+    {
+        const string marker = "templates-v2";
+        if (File.Exists(marker) && File.Exists(Catalog)) return;
+        items.RemoveAll(p =>
+        {
+            if (p.Current || (p.Mask != 175 && p.Mask != 255)) return false;
+            var original = new Preset { Id = p.Id, Mask = p.Mask };
+            return p == (original with { Name = "暮山 · 双列", Layout = 1, Accent = 3, Image = new string('a', 32) })
+                || p == (original with { Name = "星轨 · 纯壁纸", Layout = 2, Accent = 2, Image = new string('b', 32) })
+                || p == (original with { Name = "碧海 · 横排", Accent = 1, Image = new string('c', 32) });
+        });
+        if (!items.Any(p => p.Image == Chibi))
+            items.Insert(1, new Preset { Name = "初音 · Q 版", Image = Chibi, Shade = 85 });
+        Store();
+        Preset.Write(marker, "2");
     }
 
     void SystemThemeChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -302,7 +318,7 @@ public partial class MainWindow : Window
         LoadEditor(edit with { Image = id, Scale = 100, Crop = 50 });
     });
 
-    void DefaultImage(object sender, RoutedEventArgs e) => LoadEditor(edit with { Image = "default", Crop = 50, Scale = 100 });
+    void DefaultImage(object sender, RoutedEventArgs e) => LoadEditor(edit with { Image = edit.Image == "default" ? Chibi : "default", Crop = 50, Scale = 100 });
     void Undo(object sender, RoutedEventArgs e) => LoadEditor(saved);
     void Reset(object sender, RoutedEventArgs e) => LoadEditor(new Preset { Id = edit.Id, Name = edit.Name });
 

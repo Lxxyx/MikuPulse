@@ -32,7 +32,12 @@ public record Preset
     public static string[] LayoutNames = { "四项横排", "双列", "纯壁纸" };
     public static string ActiveId = "";
     public static string ActiveLine = "";
-    [JsonIgnore] public string PathName => Image == "default" ? "Default.png" : $"Wallpapers/{Image}.png";
+    [JsonIgnore] public string PathName => Image switch
+    {
+        "default" => "Default.png",
+        "chibi" => "Chibi.png",
+        _ => $"Wallpapers/{Image}.png"
+    };
     [JsonIgnore] public bool Current => Id == ActiveId;
     [JsonIgnore]
     public bool Matches => Current && (ActiveLine == "" ?

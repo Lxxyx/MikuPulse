@@ -6,7 +6,7 @@
 
 A Windows app for the **1920 × 462 USB display** in the Aigo Dalan PC case. Set a wallpaper, switch presets, or show live PC stats without running the vendor software.
 
-- Customize layouts, wallpaper framing and background opacity. Light and dark editor themes are available.
+- Choose between classic and chibi Miku presets. Customize layouts, wallpaper framing and background opacity. Light and dark editor themes are available.
 - Show CPU, GPU, memory, optional foreground FPS, time and network traffic.
 - Select up to eight of eleven website latency checks. Region and site checks can be turned off.
 
