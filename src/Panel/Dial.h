@@ -2,6 +2,53 @@
 #include <sstream>
 
 namespace Atmos {
+// 映射前 12 字节依次为封装温度、封装功耗、最热核心，最后 4 字节为采样时间。
+class ProcessorSensors {
+    HANDLE mapping = nullptr;
+    const volatile int* values = nullptr;
+    string attempted;
+
+public:
+    ~ProcessorSensors() { close(); }
+
+    void close() {
+        if (values) UnmapViewOfFile(const_cast<const int*>(values));
+        if (mapping) CloseHandle(mapping);
+        values = nullptr;
+        mapping = nullptr;
+        attempted.clear();
+    }
+
+    void request(const string& revision) {
+        if (!mapping) {
+            auto name = L"Local\\MikuPulse.Cpu." + to_wstring(GetCurrentProcessId());
+            mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 16, name.c_str());
+            if (!mapping) return;
+            values = static_cast<const int*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 16));
+        }
+        // 取消授权后只在用户重新应用设置或后台重启时再询问。
+        if (attempted == revision || fresh()) return;
+        attempted = revision;
+        ifstream path("editor.txt");
+        string line;
+        getline(path, line);
+        auto exe = Tray::wide(line);
+        auto args = L"/cpu " + to_wstring(GetCurrentProcessId());
+        if (!exe.empty()) ShellExecuteW(nullptr, L"runas", exe.c_str(), args.c_str(), nullptr, SW_HIDE);
+    }
+
+    bool fresh() const {
+        return values && values[3] && GetTickCount() - DWORD(values[3]) < 4000;
+    }
+
+    void read(Metrics& data) const {
+        if (fresh()) {
+            for (int i = 0; i < 3; ++i) data.processor[i] = values[i];
+        }
+    }
+};
+
+
 // 下方圆屏与上方长屏共用监控数据，按选中的位置绘制。
 struct Dial {
     Bitmap image{480, 480, PixelFormat24bppRGB};
@@ -70,13 +117,23 @@ struct Dial {
             swprintf_s(number, L"%.2f", data.prev[id - 14] / 1073741824.);
             return {id == 14 ? L"累计下载" : L"累计上传", number, L"GB", -1};
         }
+        if (id >= 17 && id <= 19) {
+            int v = data.processor[id - 17];
+            return {id == 17 ? L"处理器温度" : id == 18 ? L"处理器功耗" : L"最热核心",
+                    v < 0 ? L"—" : to_wstring(v), id == 18 ? L"W" : L"°C",
+                    id == 18 || v < 0 ? -1.f : v / 100.f};
+        }
+        if (id == 20) {
+            swprintf_s(number, L"%.1f", data.availableGB);
+            return {L"内存可用", number, L"GB", -1};
+        }
         SYSTEMTIME time;
         GetLocalTime(&time);
         swprintf_s(number, L"%02d:%02d", time.wHour, time.wMinute);
         return {L"时间", demo ? L"10:32" : number, L"", -1};
     }
 
-    // 4 / 6 项按行排列。上下行收向圆心，数字和单位根据实际字宽一起居中。
+    // 用同一字体测量数值与单位，让两者一起居中。
     float measure(const wstring& str, float size) {
         Font font(fontName, size, FontStyleBold, UnitPixel);
         RectF bounds{};
@@ -85,34 +142,29 @@ struct Dial {
     }
 
     void grid(const vector<int>& ids, bool demo) {
-        bool dense = ids.size() == 6;
         Pen rule(track, 2);
         g.DrawLine(&rule, 240, 62, 240, 418);
-        if (dense) {
-            for (int y : {181, 299}) g.DrawLine(&rule, 54, y, 426, y);
-        } else {
-            g.DrawLine(&rule, 48, 240, 432, 240);
-        }
+        g.DrawLine(&rule, 48, 240, 432, 240);
         for (int i = 0; i < int(ids.size()); ++i) {
             auto r = reading(ids[i], demo);
             bool right = i % 2 != 0;
             int row = i / 2;
-            float y = dense ? 124.f + 116 * row : 160.f + 160 * row;
-            float x = 240 + (right ? 1 : -1) * (dense && row != 1 ? 84.f : 96.f);
-            float span = dense && row != 1 ? 147.f : 176.f;
+            float y = 160.f + 160 * row;
+            float x = 240 + (right ? 1 : -1) * 96.f;
+            float span = 176.f;
             Color color = right ? blue : accent;
-            float number = dense ? 49.f : 62.f;
-            float unit = dense ? 19.f : 23.f;
+            float number = 62.f;
+            float unit = 23.f;
             float a = measure(r.number, number), b = r.unit.empty() ? 0 : measure(r.unit, unit) + 5;
             float scale = min(1.f, span / (a + b));
-            text(r.label, x, y - (dense ? 25 : 30), dense ? 20.f : 23.f, color);
+            text(r.label, x, y - 30, 23.f, color);
             text(r.number, x - b * scale / 2, y + 13, number * scale, white);
             if (b > 0) text(r.unit, x + (a + 5) * scale / 2, y + 19, unit * scale, dim);
         }
     }
 
     void custom(const vector<int>& ids, bool demo) {
-        if (ids.size() == 4 || ids.size() == 6) {
+        if (ids.size() == 4) {
             grid(ids, demo);
             return;
         }
@@ -142,7 +194,7 @@ struct Dial {
         }
     }
 
-    bool draw(int mode, int angle, bool demo, vector<B>& frame, const vector<int>& ids = {}) {
+    bool draw(int mode, int angle, bool demo, vector<B>& frame, const vector<int>& ids = {}, const ProcessorSensors* sensors = nullptr) {
         g.ResetTransform();
         g.Clear(Color(5, 11, 17));
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -152,9 +204,10 @@ struct Dial {
         g.TranslateTransform(-240, -240);
         if (demo) {
             data = {{46, 78, 31, 54}, {28.4 * 1048576, 1.8 * 1048576}, {},
-                    {46ULL << 30, 4ULL << 30}, 4.46, 7.5, 16.5, 34.6, 2220, 56, 168};
+                    {46ULL << 30, 4ULL << 30}, 4.46, 7.5, 16.5, 34.6, 2220, 56, 168, {45, 32, 49}, 29.4};
         } else if (mode != 3) {
             data = readMetrics();
+            if (sensors) sensors->read(data);
         }
         if (mode == 4) {
             custom(ids, demo);
@@ -200,7 +253,7 @@ template<class Stream>
 vector<int> readItems(Stream& in) {
     vector<int> ids;
     int id;
-    while (ids.size() < 6 && in >> id && id >= 1 && id <= 16) ids.push_back(id);
+    while (ids.size() < 4 && in >> id && id >= 1 && id <= 20) ids.push_back(id);
     return ids;
 }
 

@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw 'Native build failed' }
 $dials = Start-Process "$stage\Panel.exe" -ArgumentList '/dials' -WindowStyle Hidden -PassThru -Wait
 if ($dials.ExitCode) { throw 'Round display previews failed' }
 
-foreach ($items in '7', '5 6', '7 8 5 6', '7 8 5 6 12 13') {
+foreach ($items in '7', '5 6', '7 8 5 6', '17 18 19 20') {
     $job = Start-Process "$stage\Panel.exe" -ArgumentList "/dial $items" -WindowStyle Hidden -PassThru -Wait
     if ($job.ExitCode) { throw "Round display layout failed: $items" }
 }

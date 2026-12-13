@@ -66,5 +66,5 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name win-x64
           sha256sum --check *.sha256
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MikuPulse v$VERSION" \
-            --notes "Windows 11 x64 · 全新双屏设置，中文指标。新增酷冷至尊 ATMOS II LCD 水冷圆屏，支持实时壁纸、1 / 2 / 4 / 6 项监控和板载媒体。写入全部位置前请确认不再需要原内容。升级前请关闭旧版设置窗口。" \
+            --notes "Windows 11 x64 · 圆屏支持单项、双项和四项，20 个中文指标按硬件分类。处理器温度、功耗及最热核心按需请求管理员授权，需要 PawnIO 驱动。升级前请先关闭旧版设置窗口。" \
             *.exe *.sha256

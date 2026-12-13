@@ -14,7 +14,7 @@ Quit AIGO from the system tray, run the downloaded EXE, select a preset and clic
 
 ![MikuPulse editor with presets, wallpaper preview and display settings](docs/images/editor.png)
 
-The **水冷圆屏** panel also supports the Cooler Master ATMOS II LCD. Pick 1, 2, 4 or 6 live metrics, or save a wallpaper to the cooler for offline playback.
+The **水冷圆屏** panel also supports the Cooler Master ATMOS II LCD. Pick 1, 2 or 4 live metrics, or save a wallpaper to the cooler for offline playback.
 
 ![ATMOS II LCD](docs/images/dials.png)
 

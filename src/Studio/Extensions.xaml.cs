@@ -16,13 +16,13 @@ public partial class Extensions : UserControl
     readonly BitmapImage mascot = new(new Uri("pack://application:,,,/AppIcon.png"));
     BitmapSource image;
     int mode, count = 2;
-    readonly int[] readings = { 7, 8, 5, 6, 12, 13 };
+    readonly int[] readings = { 7, 8, 5, 6 };
     string Selection => string.Join(" ", readings.Take(count));
     BitmapSource? customSample;
     static readonly string[] names = {
         "不显示", "处理器占用", "显卡占用", "显存占用", "内存占用", "处理器频率", "显卡频率",
         "显卡温度", "显卡功耗", "显存已用", "显存剩余", "内存已用", "下载速度", "上传速度",
-        "累计下载", "累计上传", "时间"
+        "累计下载", "累计上传", "时间", "处理器温度", "处理器功耗", "最热核心", "内存可用"
     };
     readonly BitmapSource[] samples;
     public bool Active => EnabledSwitch.IsChecked == true;
@@ -55,7 +55,7 @@ public partial class Extensions : UserControl
                 if (fields.Length > 5) mode = int.Parse(fields[5]);
                 if (fields.Length >= 7)
                 {
-                    var saved = fields.Skip(6).Select(int.Parse).TakeWhile(i => i > 0).ToArray();
+                    var saved = fields.Skip(6).Select(int.Parse).Take(4).TakeWhile(i => i > 0 && i < names.Length).ToArray();
                     count = saved.Length;
                     saved.CopyTo(readings, 0);
                 }
@@ -66,7 +66,7 @@ public partial class Extensions : UserControl
             }
         }
         new[] { Wallpaper, Thermal, Clocks, Time, Custom }[mode].IsChecked = true;
-        (count == 1 ? One : count == 4 ? Four : count == 6 ? Six : Two).IsChecked = true;
+        (count == 1 ? One : count == 4 ? Four : Two).IsChecked = true;
         UpdateButtons();
         Zoom.ValueChanged += (_, _) => Render();
         Angle.ValueChanged += (_, _) => Render();
@@ -94,6 +94,8 @@ public partial class Extensions : UserControl
     void UpdateButtons()
     {
         customSample = null;
+        CpuHint.Visibility = readings.Take(count).Any(id => id is 17 or 18 or 19)
+            ? Visibility.Visible : Visibility.Collapsed;
         Metrics.Children.Clear();
         Metrics.Columns = count == 1 ? 1 : 2;
         for (int i = 0; i < count; ++i)
@@ -111,27 +113,55 @@ public partial class Extensions : UserControl
     void Pick(object sender, RoutedEventArgs e)
     {
         int slot = (int)((Button)sender).Tag;
-        var choices = new UniformGrid { Columns = 3, Margin = new Thickness(16) };
+        var choices = new StackPanel { Margin = new Thickness(24, 14, 24, 20) };
         var picker = new Window
         {
-            Owner = owner, Title = $"选择第 {slot + 1} 项",
+            Owner = owner, Title = $"选择第 {slot + 1} 项指标",
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
-            Background = (Brush)FindResource("Canvas"), ShowInTaskbar = false, Content = choices
+            Background = (Brush)FindResource("Canvas"), Foreground = (Brush)FindResource("Text"),
+            ShowInTaskbar = false, Content = choices
         };
         Theme.Attach(picker);
-        for (int i = 1; i < names.Length; ++i)
+
+        // 编号与旧版配置一致，分组只影响选择器里的排列。
+        void Group(string title, params int[] ids)
         {
-            int index = i;
-            var option = new Button { Content = names[i], MinWidth = 128, Margin = new Thickness(4) };
-            if (index == readings[slot]) option.Style = (Style)FindResource("Primary");
-            option.Click += (_, _) =>
+            choices.Children.Add(new TextBlock
             {
-                readings[slot] = index;
-                picker.DialogResult = true;
-            };
-            choices.Children.Add(option);
+                Text = title, FontWeight = FontWeights.SemiBold, FontSize = 14,
+                Margin = new Thickness(4, 10, 0, 5)
+            });
+            var row = new UniformGrid { Columns = 5, Rows = 1 };
+            foreach (int id in ids)
+            {
+                var option = new Button
+                {
+                    Content = names[id].Replace(title, ""), Width = 105,
+                    Margin = new Thickness(4, 2, 4, 2), Padding = new Thickness(6)
+                };
+                if (id == readings[slot]) option.Style = (Style)FindResource("Primary");
+                option.Click += (_, _) =>
+                {
+                    readings[slot] = id;
+                    picker.DialogResult = true;
+                };
+                row.Children.Add(option);
+            }
+            choices.Children.Add(row);
         }
+
+        Group("处理器", 1, 5, 17, 18, 19);
+        Group("显卡", 2, 6, 7, 8);
+        Group("显存", 3, 9, 10);
+        Group("内存", 4, 11, 20);
+        Group("网络", 12, 13, 14, 15);
+        Group("系统", 16);
+        choices.Children.Add(new TextBlock
+        {
+            Text = "处理器温度、功耗和最热核心需要管理员授权与 PawnIO 驱动。",
+            Margin = new Thickness(4, 16, 4, 0), Foreground = (Brush)FindResource("Subtle")
+        });
         if (picker.ShowDialog() != true) return;
         UpdateButtons();
         EnabledSwitch.IsChecked = true;

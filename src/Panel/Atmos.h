@@ -83,6 +83,7 @@ public:
 // 编辑器只在应用设置时生成 JPEG。冷头 5 秒无保活会回到板载画面。
 void run() {
     Screen screen;
+    ProcessorSensors sensors;
     unique_ptr<Dial> dial;
     vector<B> jpeg;
     string loaded, previous;
@@ -95,6 +96,11 @@ void run() {
         config >> enabled >> revision >> zoom >> angle >> image >> mode;
         auto ids = readItems(config);
         config.close();
+        bool needCpu = enabled && mode == 4 && any_of(ids.begin(), ids.end(), [](int item) {
+            return item >= 17 && item <= 19;
+        });
+        if (needCpu) sensors.request(revision);
+        else sensors.close();
         if (!enabled || Tray::editingStorage) {
             dial.reset();
             screen.close(true);
@@ -102,7 +108,7 @@ void run() {
         } else if (revision != loaded || GetTickCount64() >= due) {
             if (mode > 0) {
                 if (!dial) dial = make_unique<Dial>();
-                if (!dial->draw(mode, angle, false, jpeg, ids)) jpeg.clear();
+                if (!dial->draw(mode, angle, false, jpeg, ids, &sensors)) jpeg.clear();
                 loaded = revision;
             } else if (revision != loaded) {
                 dial.reset();

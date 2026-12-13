@@ -8,6 +8,7 @@
     <AssemblyName>MikuPulse</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <Resource Include="Panel.ico" />
     <Resource Include="../../assets/AppIcon.png" Link="AppIcon.png" />
     <EmbeddedResource Include="../../build/Panel.zip" LogicalName="Panel.zip" />

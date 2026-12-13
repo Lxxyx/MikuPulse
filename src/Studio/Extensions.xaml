@@ -44,13 +44,14 @@
                         <TextBlock x:Name="DialTitle" FontSize="18" FontWeight="SemiBold"/>
                         <TextBlock x:Name="Description" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" Margin="0,8,0,12" LineHeight="22"/>
                         <StackPanel x:Name="Combinations">
-                            <UniformGrid Columns="4" Margin="-2,8,-2,8">
+                            <UniformGrid Columns="3" Margin="-2,8,-2,8">
                                 <RadioButton x:Name="One" GroupName="parts" Content="单项" Tag="1" Style="{StaticResource Choice}" Click="ResizeGrid"/>
                                 <RadioButton x:Name="Two" GroupName="parts" Content="双项" Tag="2" Style="{StaticResource Choice}" Click="ResizeGrid"/>
-                                <RadioButton x:Name="Four" GroupName="parts" Content="四分" Tag="4" Style="{StaticResource Choice}" Click="ResizeGrid"/>
-                                <RadioButton x:Name="Six" GroupName="parts" Content="六分" Tag="6" Style="{StaticResource Choice}" Click="ResizeGrid"/>
+                                <RadioButton x:Name="Four" GroupName="parts" Content="四项" Tag="4" Style="{StaticResource Choice}" Click="ResizeGrid"/>
                             </UniformGrid>
                             <UniformGrid x:Name="Metrics" Columns="2" Margin="-3,0,-3,10"/>
+                            <TextBlock x:Name="CpuHint" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"
+                                       Foreground="{DynamicResource Subtle}" Text="处理器温度与功耗需要管理员授权。应用后及下次登录自启时会按需询问，取消或无数据时显示 —。"/>
                         </StackPanel>
                         <TextBlock Text="实际读数约每秒更新" Foreground="{DynamicResource Accent}" Margin="0,0,0,14"/>
                     </StackPanel>

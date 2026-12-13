@@ -19,6 +19,13 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 传感器进程不打开设置窗口，也不解压资源或修改用户设置。
+        if (e.Args.Length == 2 && e.Args[0] == "/cpu" && int.TryParse(e.Args[1], out int id))
+        {
+            ProcessorSensors.Run(id);
+            Shutdown();
+            return;
+        }
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         instance = new Mutex(true, @"Local\MikuPulse.Editor", out bool first);
         if (!first)

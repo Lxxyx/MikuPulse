@@ -14,7 +14,7 @@
 
 ![MikuPulse 设置界面，包含预设、壁纸预览和显示选项](docs/images/editor.png)
 
-在「水冷圆屏」中设置酷冷至尊 ATMOS II LCD。可组合 1、2、4 或 6 项实时读数，也可将壁纸写入冷头离线播放。
+在「水冷圆屏」中设置酷冷至尊 ATMOS II LCD。可组合 1、2 或 4 项实时读数，也可将壁纸写入冷头离线播放。
 
 ![ATMOS II LCD](docs/images/dials.png)
 

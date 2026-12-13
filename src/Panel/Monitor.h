@@ -1,3 +1,4 @@
+#include <shellapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <iphlpapi.h>
@@ -18,6 +19,8 @@ struct Metrics {
     double cpuGHz = 0, usedGB = 0, freeGB = 0, ramGB = 0;
     unsigned gpuMHz = 0;
     int temperature = -1, watts = -1;
+    int processor[3] = {-1, -1, -1};
+    double availableGB = 0;
 };
 
 // 两个 USB 输出线程共用一套计数器。每次只取数值副本，绘制和传图互不等待。
@@ -129,6 +132,7 @@ struct Sampler : Metrics {
         U raw;
         temperature = gpu && getTemp && !getTemp(gpu, 0, &raw) ? int(raw) : -1;
         watts = gpu && getPower && !getPower(gpu, &raw) ? int((raw + 500) / 1000) : -1;
+        availableGB = ram.ullAvailPhys / 1073741824.;
         ramGB = (ram.ullTotalPhys - ram.ullAvailPhys) / 1073741824.;
 
         // 只汇总在线物理网卡，避免把虚拟网卡上的同一份流量再算一次。

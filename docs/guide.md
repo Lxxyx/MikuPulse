@@ -15,7 +15,9 @@
 
 在「水冷圆屏」设置 Cooler Master ATMOS II LCD（USB 2516:0222，480 × 480）。先退出 MasterCTRL 和 CMAgent。圆屏与机箱屏共用托盘和登录自启，分别保存画面。
 
-- **实时显示**支持壁纸、显卡温度与功耗、处理器与显卡频率、时钟日期。选择「自由组合」后选择 1、2、4 或 6 项，点击各位置更换指标，顺序从左到右、从上到下。实时数字需要后台运行。
+- **实时显示**支持壁纸、显卡温度与功耗、处理器与显卡频率、时钟日期。选择「自由组合」后选择 1、2 或 4 项，点击各位置更换指标，顺序从左到右、从上到下。实时数字需要后台运行。
+- **选择指标**时按处理器、显卡、显存、内存、网络和系统分组。旧六项设置保留前四项。
+- **处理器传感器**通过 [LibreHardwareMonitorLib 0.9.6](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6)（MPL-2.0）读取封装温度、封装功耗和最热核心温度。需自行安装 [PawnIO](https://pawnio.eu/)。仅选择这些指标并应用后，或带这些指标登录自启时，请求 Windows 授权。取消或不支持时显示「—」，重新应用即可重试。切换到其他指标或退出后台时采集进程自动退出。
 - **板载播放**不需要后台。选择壁纸并调整构图，再点「管理板载媒体」。统一写入会替换全部位置，无法撤销。视频通过 PATH 中的 FFmpeg 居中裁切转码为 480 × 480 H.264，转换后最多 40 MB。优先写入空位置，满时确认后替换最后一个位置。冷头轮播已存内容。
 - 退出实时显示后恢复板载画面。「待机时保持显示」只控制设备设置，关机后仍需主板保持 USB 供电。程序不改 BIOS、风扇或水泵。
 - 备份圆屏配置时一并保存 atmos.txt、atmos.jpg 和自定义图片 atmos.png。板载媒体保存在冷头中，程序无法导出原文件。
@@ -32,10 +34,10 @@
 安装 Visual Studio 2022 或更新版本的 C++ 桌面工具、Windows SDK、.NET 8 SDK、PowerShell 7 和 Node.js 22 后运行
 
 ```powershell
-pwsh -File ./scripts/build.ps1 -Version 1.5.0
+pwsh -File ./scripts/build.ps1 -Version 1.5.1
 ```
 
-产物在 `release/`。推送 `v1.5.0` 格式的新标签即可触发 GitHub Actions 发布。
+产物在 `release/`。推送 `v1.5.1` 格式的新标签即可触发 GitHub Actions 发布。
 
 ## 致谢与授权
 
