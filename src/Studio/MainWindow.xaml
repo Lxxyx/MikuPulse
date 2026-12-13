@@ -242,6 +242,8 @@
                                 <UniformGrid x:Name="Network" Columns="2" Height="68" Margin="-9,0" />
                                 <Separator Background="{DynamicResource BorderLine}" Margin="0,5,0,7" />
                                 <UniformGrid Columns="2" Margin="-9,0">
+                                    <CheckBox x:Name="Smooth" Content="平滑动画" Click="Changed" Margin="9,0" FontSize="13"
+                                              ToolTip="数据变化时短暂过渡，不改变采样间隔。"/>
                                     <CheckBox x:Name="ShowSeconds" Content="显示秒" Click="Changed" Margin="9,0" FontSize="13"/>
                                 </UniformGrid>
                             </StackPanel>

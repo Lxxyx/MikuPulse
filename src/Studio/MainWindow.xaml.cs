@@ -68,8 +68,9 @@ public partial class MainWindow : Window
                     // 补齐早期版本的默认设置，忽略旧版末尾已停用的选项。
                     Preset.ActiveLine = fields.Length switch
                     {
-                        10 => line + " 15 1 0",
-                        14 => string.Join(" ", fields, 0, 13),
+                        10 => line + " 15 1 0 smooth",
+                        13 => line + " smooth",
+                        14 when fields[13] is "0" or "1" => string.Join(" ", fields, 0, 13) + " smooth",
                         _ => line
                     };
                     Preset.ActiveId = fields[8];
@@ -200,6 +201,7 @@ public partial class MainWindow : Window
         ScaleSlider.Value = p.Scale;
         Crop.Value = p.Crop;
         Shade.Value = 100 - p.Shade;
+        Smooth.IsChecked = p.Smooth;
         ShowSeconds.IsChecked = p.Seconds;
         (p.Interval == 5 ? EveryFive : p.Interval == 3 ? EveryThree : EveryOne).IsChecked = true;
         for (int i = 0; i < blocks.Count; i++)
@@ -225,6 +227,7 @@ public partial class MainWindow : Window
             Scale = (int)ScaleSlider.Value,
             Crop = (int)Crop.Value,
             Shade = 100 - (int)Shade.Value,
+            Smooth = Smooth.IsChecked == true,
             Seconds = ShowSeconds.IsChecked == true,
             Interval = EveryFive.IsChecked == true ? 5 : EveryThree.IsChecked == true ? 3 : 1,
             Side = RightSide.IsChecked == true ? 1 : 0,

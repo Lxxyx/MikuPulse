@@ -66,5 +66,5 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name win-x64
           sha256sum --check *.sha256
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MikuPulse v$VERSION" \
-            --notes "Windows 11 x64 · 新增支持 HiDPI 的系统托盘菜单。双击打开设置，右键切换预设、重连设备、管理登录自启或退出后台。升级前请关闭旧版设置窗口。" \
+            --notes "Windows 11 x64 · 新增数字滚动、进度条和流量曲线过渡，可在每套预设中开关「平滑动画」。升级前请关闭旧版设置窗口。" \
             *.exe *.sha256

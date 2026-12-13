@@ -200,6 +200,7 @@ bool frame(vector<B>& jpg) {
 
 #include "Monitor.h"
 #include "Tray.h"
+#include <chrono>
 
 // 设置页预览使用固定样例，避免拖动滑块时反复联网或占用实屏。
 int renderDraft() {
@@ -230,6 +231,7 @@ int renderDraft() {
         screen.net.result[k].ms = 105 + k * 32;
     }
     vector<B> jpg;
+    screen.motion.begin(screen.cfg, screen.net, m, false);
     if (!screen.draw(m, jpg)) {
         return 5;
     }
@@ -272,6 +274,32 @@ void disconnect(Tray::State state) {
     dev = INVALID_HANDLE_VALUE;
     ofstream("applied.txt") << (state == Tray::Occupied ? "busy" : "offline");
     PostMessageW(Tray::window, Tray::refresh, state, 0);
+}
+
+// 按实际经过的时间确定进度。USB 慢时跳过中间帧，不排队补发过时的数据。
+bool present(Canvas& screen, Metrics& m, vector<B>& jpg, bool animate) {
+    using namespace chrono;
+    Motion& motion = screen.motion;
+    motion.begin(screen.cfg, screen.net, m, animate);
+    const auto start = steady_clock::now();
+    int frames = 0;
+    do {
+        if (motion.duration > 0) {
+            constexpr int frameStep = 60;
+            int target = frames == 0 ? 40 : min(motion.duration, motion.elapsed + frameStep);
+            this_thread::sleep_until(start + milliseconds(target));
+            motion.elapsed = int(duration_cast<milliseconds>(steady_clock::now() - start).count());
+        } else {
+            motion.elapsed = 600;
+        }
+        if (!screen.draw(m, jpg) || !frame(jpg)) return false;
+        ++frames;
+    } while (motion.elapsed < motion.duration && !Tray::stopping && !Tray::reconnect);
+    static int samples = 0;
+    if (samples++ < 5)
+        logmsg("Transition frames=" + to_string(frames) + " time_ms=" +
+               to_string(duration_cast<milliseconds>(steady_clock::now() - start).count()));
+    return true;
 }
 
 void displayLoop() {
@@ -324,7 +352,7 @@ void displayLoop() {
         if (first || changed || now >= due) {
             due = now + 1000 * screen.cfg.interval;
             m.sample();
-            if (!screen.draw(m, jpg) || !frame(jpg)) {
+            if (!present(screen, m, jpg, !first && !changed)) {
                 logmsg("Frame failed");
                 disconnect(Tray::Offline);
                 retry = GetTickCount64() + 5000;

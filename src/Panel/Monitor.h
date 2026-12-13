@@ -149,9 +149,11 @@ struct Metrics {
 
 #include "Network.h"
 #include "Display.h"
+#include "Motion.h"
 
-// 画布尺寸为 1920 × 462。base 缓存静态背景，img 每秒叠加一遍最新数据。
+// 画布尺寸为 1920 × 462。base 缓存静态背景，img 叠加数据及过渡帧。
 struct Canvas {
+    Motion motion;
     Network net;
     Display cfg;
     unique_ptr<Bitmap> icons[serviceCount];
@@ -243,19 +245,6 @@ struct Canvas {
         g.FillRectangle(&brush, x, y, w, h);
     }
 
-    // 先判断保留一位小数后是否达到 1024，避免显示 1024.0 MB/s。
-    static wstring formatRate(double bytes, int& unit) {
-        double v = bytes / 1024.;
-        unit = 0;
-        while (round(v * 10) >= 10240 && unit < 2) {
-            v /= 1024;
-            unit++;
-        }
-        wchar_t num[24];
-        swprintf_s(num, L"%.1f", round(v * 10) / 10.);
-        return num;
-    }
-
     // 返回实际文字宽度，让百分号和单位随数字长度移动。
     float label(wstring s, int x, int y, int size, Color c) {
         Font f(displayFont, (REAL)size, FontStyleBold, UnitPixel);
@@ -268,6 +257,65 @@ struct Canvas {
     }
 
     Color muted{163, 190, 197}, rule{59, 94, 101}, track{53, 78, 85};
+
+    // 数字只在本行内滚动。按个位对齐，位数变化时平移已有数字和单位。
+    static Color opacity(Color color, float amount) {
+        return Color((BYTE)round(255 * amount), color.GetR(), color.GetG(), color.GetB());
+    }
+
+    int fade(const wstring& a, const wstring& b, int x, int y, int size, Color color, float t) {
+        if (a == b || t >= 1) return int(label(b, x, y, size, color));
+        // 先淡出再淡入，避免两个不同宽度的数字重叠。相同单位保持稳定。
+        bool leaving = t < .5f;
+        Color tint = opacity(color, .24f + .76f * abs(2 * t - 1));
+        const auto& text = leaving ? a : b;
+        if (a.size() != b.size()) return int(label(text, x, y, size, tint));
+        Font font(displayFont, (REAL)size, FontStyleBold, UnitPixel);
+        RectF bounds{};
+        for (int i = 0; i < int(text.size());) {
+            int start = i;
+            bool fixed = a[i] == b[i];
+            while (i < int(text.size()) && (a[i] == b[i]) == fixed) ++i;
+            label(text.substr(start, i - start), x + int(round(bounds.Width)), y, size, fixed ? color : tint);
+            g.MeasureString(text.c_str(), i, &font, PointF(), StringFormat::GenericTypographic(), &bounds);
+        }
+        return int(bounds.Width);
+    }
+
+    int roll(const wstring& a, const wstring& b, int x, int y, int size, float t, bool up) {
+        if (a == b || t >= 1) return int(label(b, x, y, size, white));
+        if (t <= 0) return int(label(a, x, y, size, white));
+        if (a == L"--" || b == L"--") return fade(a, b, x, y, size, white, t);
+
+        Font font(displayFont, (REAL)size, FontStyleBold, UnitPixel);
+        auto width = [&](const wstring& s, int length) {
+            if (length <= 0) return 0.f;
+            RectF bounds;
+            g.MeasureString(s.c_str(), length, &font, PointF(), StringFormat::GenericTypographic(), &bounds);
+            return bounds.Width;
+        };
+        auto state = g.Save();
+        g.SetClip(Rect(x - 3, y + size / 12, size * 10, size), CombineModeIntersect);
+        int n = int(a.size()), m = int(b.size());
+        int shift = int(size * .86f) * (up ? -1 : 1);
+        float oldWidth = width(a, n), newWidth = width(b, m);
+        float end = oldWidth + (newWidth - oldWidth) * t;
+        for (int i = max(n, m); i > 0; --i) {
+            wchar_t oldDigit = i <= n ? a[n - i] : 0, digit = i <= m ? b[m - i] : 0;
+            float offset = i <= m ? newWidth - width(b, m - i) : oldWidth - width(a, n - i);
+            int left = x + int(round(end - offset));
+            if (oldDigit == digit) {
+                label(wstring(1, digit), left, y, size, white);
+                continue;
+            }
+            if (oldDigit)
+                label(wstring(1, oldDigit), left, y + int(shift * t), size, opacity(white, 1 - t));
+            if (digit)
+                label(wstring(1, digit), left, y - int(shift * (1 - t)), size, opacity(white, t));
+        }
+        g.Restore(state);
+        return int(end);
+    }
 
     void icon(int k, int x, int y, int size = 34) {
         int r = size / 2;
@@ -361,26 +409,15 @@ struct Canvas {
             ++slot;
             hardware(i, x, y);
             label(names[i], x + 55, y, 31, mint);
-            int w = (int)label(v < 0 ? L"--" : to_wstring(v), x - 2, y + 31, 68, white);
+            int old = motion.from.usage[i];
+            int w = roll(old < 0 ? L"--" : to_wstring(old), v < 0 ? L"--" : to_wstring(v),
+                         x - 2, y + 31, 68, motion.progress(300), v > old);
             label(L"%", x + w + 4, y + 66, 32, muted);
             box(x, y + 107, width, 6, track);
-            if (v > 0) {
-                box(x, y + 107, max(2, width * v / 100), 6, v >= 90 ? pink : mint);
-            }
-            wchar_t txt[64] = L"--";
-            if (i == 0 && m.cpuGHz > 0) {
-                swprintf_s(txt, L"%.2f GHz", m.cpuGHz);
-            }
-            if (i == 1 && m.gpuMHz) {
-                swprintf_s(txt, L"%u MHz", m.gpuMHz);
-            }
-            if (i == 2 && v >= 0) {
-                swprintf_s(txt, L"%.1f / %.1f GB", m.usedGB, m.freeGB);
-            }
-            if (i == 3) {
-                swprintf_s(txt, L"%.1f GB", m.ramGB);
-            }
-            label(txt, x, y + 122, 30, white);
+            float bar = max(0, old) + (max(0, v) - max(0, old)) * motion.progress(450);
+            if (bar > 0)
+                box(x, y + 107, max(2, int(width * bar / 100)), 6, bar >= 90 ? pink : mint);
+            fade(motion.from.detail[i], motion.to.detail[i], x, y + 122, 30, white, motion.progress(200));
         }
     }
 
@@ -389,18 +426,9 @@ struct Canvas {
         bool sites = cfg.show(Display::Sites), region = cfg.show(Display::Region);
         bool clockOn = cfg.show(Display::Clock);
         int top = sites ? 246 : 300;
-        SYSTEMTIME t;
-        GetLocalTime(&t);
-        wchar_t clock[16];
-        if (cfg.seconds) {
-            swprintf_s(clock, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond);
-        } else {
-            swprintf_s(clock, L"%02d:%02d", t.wHour, t.wMinute);
-        }
         if (clockOn) {
-            label(clock,
-                  (region ? 402 + extra : 242 + extra / 2) + (cfg.seconds ? 0 : (region ? 56 : 28)),
-                  top, 37, white);
+            int clockX = (region ? 402 + extra : 242 + extra / 2) + (cfg.seconds ? 0 : (region ? 56 : 28));
+            roll(motion.from.clock, motion.to.clock, clockX, top, 37, motion.progress(350), true);
         }
         if (region) {
             int fx = clockOn ? 82 : 228, fy = top;
@@ -434,19 +462,22 @@ struct Canvas {
         }
         int count = (int)visible.size();
         for (int i = 0; i < count; i++) {
-            int k = visible[i], ms = net.result[k + 1].ms;
+            int k = visible[i], ms = motion.to.latency[k];
+            int previous = motion.from.latency[k];
+            float t = motion.progress(200);
+            auto delay = [](int value) -> wstring {
+                if (value >= 0) return to_wstring(value);
+                return value == -1 ? L"..." : (value == -3 ? L"待验证" : L"不可达");
+            };
             // 5 至 8 项按两排等分。紧凑模式共用毫秒单位，避免数字互相挤压。
             if (count > 4) {
                 int cols = (count + 1) / 2;
                 int row = i / cols, cells = row ? count - cols : cols;
                 int x = 82 + (520 + extra) * (i % cols) / cells, y = 325 + row * 59;
                 icon(k, x + 18, y, 35);
-                wstring text = ms >= 0 ? to_wstring(ms)
-                                       : (ms == -1 ? L"..." : (ms == -3 ? L"待验证" : L"不可达"));
                 int size = ms < 0 ? 21 : (ms >= 1000 ? 24 : 28);
-                int end = x + 44 +
-                          int(label(text, x + 44, y - size * 2 / 3, size,
-                                    ms < 0 ? Color(255, 162, 128) : white));
+                int end = x + 44 + fade(delay(previous), delay(ms), x + 44, y - size * 2 / 3,
+                                        size, ms < 0 ? Color(255, 162, 128) : white, t);
                 if (ms >= 0 && ms < 1000) {
                     label(L"ms", end + 3, y - 6, 16, muted);
                 }
@@ -455,15 +486,10 @@ struct Canvas {
             int x = 66 + (2 * i + 1) * 260 / count;
             icon(k, x, 333, 37);
             int y = 364;
-            if (ms < 0) {
-                label(ms == -1 ? L"..." : (ms == -3 ? L"待验证" : L"不可达"), x - 36, y, 24,
-                      Color(255, 162, 128));
-            } else {
-                wstring num = to_wstring(ms);
-                int left = x - 15 - int(num.size()) * 8;
-                int right = left + (int)label(num, left, y, 28, white);
-                label(L"ms", right + 5, y + 7, 20, muted);
-            }
+            int left = ms < 0 ? x - 36 : x - 15 - int(delay(ms).size()) * 8;
+            int right = left + fade(delay(previous), delay(ms), left, y, ms < 0 ? 24 : 28,
+                                    ms < 0 ? Color(255, 162, 128) : white, t);
+            if (ms >= 0) label(L"ms", right + 5, y + 7, 20, muted);
         }
     }
 
@@ -474,26 +500,41 @@ struct Canvas {
         for (int j = 0; j < 2; j++) {
             int y = 240 + j * 59, x = 653;
             arrow(x + 14, y + 23, j, 14);
-            int unit;
-            wstring number = formatRate(m.speed[j], unit);
+            const auto& a = motion.from;
+            const auto& b = motion.to;
             const wchar_t* units[] = {L"KB/s", L"MB/s", L"GB/s"};
-            int end = x + 45 + (int)label(number, x + 45, y, 46, white);
-            label(units[unit], end + 9, y + 16, 28, muted);
-            double peak = max(1024., *max_element(m.history[j], m.history[j] + 36));
+            float speedT = motion.progress(350);
+            bool sameUnit = a.unit[j] == b.unit[j];
+            int end = x + 45 + (sameUnit
+                ? roll(a.rate[j], b.rate[j], x + 45, y, 46, speedT, b.speed[j] > a.speed[j])
+                : fade(a.rate[j], b.rate[j], x + 45, y, 46, white, speedT));
+            fade(units[a.unit[j]], units[b.unit[j]], end + 9, y + 16, 28, muted, speedT);
+
+            // 保留即将离开左边界的点，整条线向左移动一格，同时平滑调整纵轴峰值。
+            const auto& old = a.history[j];
+            const auto& data = b.history[j];
+            float t = motion.progress(600);
+            double peak = (1 - t) * max(1024., *max_element(old, old + 36))
+                        + t * max(1024., *max_element(data, data + 36));
             Pen trace(j ? pink : mint, 3);
             trace.SetLineJoin(LineJoinRound);
-            PointF pts[36];
-            for (int p = 0; p < 36; p++) {
-                pts[p] = PointF(965 + p * (279.f - extra) / 35,
-                                float(y + 40 - 36 * m.history[j][p] / peak));
+            PointF pts[37];
+            float step = (279.f - extra) / 35;
+            for (int p = 0; p <= 36; p++) {
+                double v = p == 0 ? old[0] : data[p - 1];
+                pts[p] = PointF(965 + (p - t) * step, float(y + 40 - 36 * v / peak));
             }
-            g.DrawLines(&trace, pts, 36);
+            auto state = g.Save();
+            g.SetClip(Rect(965, y - 1, 280 - extra, 45), CombineModeIntersect);
+            // 端点落定后，屏幕外的旧折线不能参与抗锯齿。
+            if (t >= 1) g.DrawLines(&trace, pts + 1, 36);
+            else g.DrawLines(&trace, pts, t == 0 ? 36 : 37);
+            g.Restore(state);
             int tx = j ? 1050 - extra * 3 / 4 : 795 - extra / 4, ty = 378;
             arrow(tx - 25, 397, j, 10);
-            wchar_t total[64];
-            swprintf_s(total, L"%.2f", m.prev[j] / 1073741824.);
-            int fs = wcslen(total) > 6 ? 26 : 32;
-            end = tx + (int)label(total, tx, ty + 32 - fs, fs, white);
+            int fs = b.total[j].size() > 6 ? 26 : 32;
+            end = tx + roll(a.total[j], b.total[j], tx, ty + 32 - fs, fs, motion.progress(250),
+                            m.prev[j] > 0);
             label(L"GB", end + 8, ty + 8, 23, muted);
         }
     }

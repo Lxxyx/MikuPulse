@@ -22,11 +22,12 @@ public record Preset
     public int Services { get; init; } = 15;
     public int Interval { get; init; } = 1;
     public bool Seconds { get; init; }
+    public bool Smooth { get; init; } = true;
     public int Accent { get; init; }
 
     // 顺序与 Display.h 相同，最后两项用于判断哪一版设置已经生效。
     public string Encode(string revision) =>
-        $"{Layout} {Mask} {Crop} {Shade} {Side} {Accent} {Image} {revision} {Id} {Scale} {Services} {Interval} {(Seconds ? 1 : 0)}";
+        $"{Layout} {Mask} {Crop} {Shade} {Side} {Accent} {Image} {revision} {Id} {Scale} {Services} {Interval} {(Seconds ? 1 : 0)} {(Smooth ? "smooth" : "still")}";
 
     public static string[] LayoutNames = { "四项横排", "双列", "纯壁纸" };
     public static string ActiveId = "";
