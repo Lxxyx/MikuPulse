@@ -2,6 +2,7 @@
 #include <gdiplus.h>
 #include <iphlpapi.h>
 #include <cmath>
+#include <mutex>
 #include <pdh.h>
 #pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "gdiplus.lib")
@@ -13,7 +14,15 @@ using namespace Gdiplus;
 struct Metrics {
     int value[4] = {-1, -1, -1, -1};
     double speed[2] = {}, history[2][36] = {};
-    ULONGLONG time = 0, prev[2] = {}, total = 0, idle = 0;
+    ULONGLONG prev[2] = {};
+    double cpuGHz = 0, usedGB = 0, freeGB = 0, ramGB = 0;
+    unsigned gpuMHz = 0;
+    int temperature = -1, watts = -1;
+};
+
+// 两个 USB 输出线程共用一套计数器。每次只取数值副本，绘制和传图互不等待。
+struct Sampler : Metrics {
+    ULONGLONG time = 0, total = 0, idle = 0;
 
     // 以下结构体与 NVIDIA NVML 接口约定一致，字段顺序和类型影响驱动返回值的读取。
     using U = unsigned;
@@ -36,11 +45,9 @@ struct Metrics {
 
     PDH_HQUERY query = nullptr;
     PDH_HCOUNTER freq = nullptr, perf = nullptr;
-    double cpuGHz = 0, usedGB = 0, freeGB = 0, ramGB = 0;
-    U gpuMHz = 0;
 
     // 初始化 Windows 性能计数器，选择第一张 NVIDIA 显卡。
-    Metrics() {
+    Sampler() {
         if (!PdhOpenQueryW(nullptr, 0, &query)) {
             PdhAddEnglishCounterW(query, LR"(\Processor Information(_Total)\Processor Frequency)",
                                   0, &freq);
@@ -55,7 +62,7 @@ struct Metrics {
         }
     }
 
-    ~Metrics() {
+    ~Sampler() {
         if (query) {
             PdhCloseQuery(query);
         }
@@ -117,6 +124,11 @@ struct Metrics {
             usedGB = vram.used / 1073741824.;
             freeGB = vram.free / 1073741824.;
         }
+        auto getTemp = api<int (*)(void*, int, U*)>("nvmlDeviceGetTemperature");
+        auto getPower = api<int (*)(void*, U*)>("nvmlDeviceGetPowerUsage");
+        U raw;
+        temperature = gpu && getTemp && !getTemp(gpu, 0, &raw) ? int(raw) : -1;
+        watts = gpu && getPower && !getPower(gpu, &raw) ? int((raw + 500) / 1000) : -1;
         ramGB = (ram.ullTotalPhys - ram.ullAvailPhys) / 1073741824.;
 
         // 只汇总在线物理网卡，避免把虚拟网卡上的同一份流量再算一次。
@@ -146,6 +158,18 @@ struct Metrics {
         }
     }
 };
+
+Metrics readMetrics() {
+    static Sampler sampler;
+    static mutex sampling;
+    static ULONGLONG next = 0;
+    lock_guard<mutex> lock(sampling);
+    if (GetTickCount64() >= next) {
+        sampler.sample();
+        next = GetTickCount64() + 900;
+    }
+    return sampler;
+}
 
 #include "Network.h"
 #include "Display.h"
@@ -389,7 +413,7 @@ struct Canvas {
 
     // 隐藏硬件后只给可见项分配位置，避免在中间留下空格。
     void drawHardware(const Metrics& m, bool columns, bool network) {
-        const wchar_t* names[] = {L"CPU", L"GPU", L"VRAM", L"RAM"};
+        const wchar_t* names[] = {L"处理器", L"显卡", L"显存", L"内存"};
         int count = 0, slot = 0;
         for (int i = 0; i < 4; ++i) {
             if (cfg.show(1 << i)) {
@@ -605,6 +629,10 @@ struct Canvas {
 
         // 将整帧编码到内存中的 JPEG 流，质量设为 90，超过 512 KiB 的帧不发送。
         g.Flush(FlushIntentionSync);
+        return encode(img, jpg);
+    }
+
+    static bool encode(Bitmap& img, vector<B>& jpg) {
         CLSID id = {0x557cf401, 0x1a04, 0x11d3, {0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e}};
         EncoderParameters ep = {};
         ep.Count = 1;

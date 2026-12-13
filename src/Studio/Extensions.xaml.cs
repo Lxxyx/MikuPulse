@@ -1,0 +1,299 @@
+using Microsoft.Win32;
+using System;
+using System.IO;
+using System.Linq;
+using System.Diagnostics;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace MikuPulse;
+
+public partial class Extensions : UserControl
+{
+    readonly BitmapImage mascot = new(new Uri("pack://application:,,,/AppIcon.png"));
+    BitmapSource image;
+    int mode, count = 2;
+    readonly int[] readings = { 7, 8, 5, 6, 12, 13 };
+    string Selection => string.Join(" ", readings.Take(count));
+    BitmapSource? customSample;
+    static readonly string[] names = {
+        "不显示", "处理器占用", "显卡占用", "显存占用", "内存占用", "处理器频率", "显卡频率",
+        "显卡温度", "显卡功耗", "显存已用", "显存剩余", "内存已用", "下载速度", "上传速度",
+        "累计下载", "累计上传", "时间"
+    };
+    readonly BitmapSource[] samples;
+    public bool Active => EnabledSwitch.IsChecked == true;
+
+    readonly Window owner;
+    public event Action? Applied;
+    public event Action? ResetRequested;
+    public bool Dirty => Revert.IsEnabled;
+    void Undo(object sender, RoutedEventArgs e) => ResetRequested?.Invoke();
+
+    public Extensions(Window owner, Panel sidebar)
+    {
+        InitializeComponent();
+        this.owner = owner;
+        // 用本机中文字体生成预览，避免构建机缺少中文字形。
+        GenerateSamples("/dials");
+        samples = new[] { Preset.Load("dial1.jpg"), Preset.Load("dial2.jpg"), Preset.Load("dial3.jpg") };
+        // 表盘列表与长屏预设共用导航栏，切换设备时保留各自的草稿。
+        LayoutRoot.Children.Remove(Modes);
+        sidebar.Children.Add(Modes);
+        image = mascot;
+        Zoom.Value = 82;
+        Angle.Value = 0;
+        if (File.Exists("atmos.txt"))
+        {
+            var fields = File.ReadAllText("atmos.txt").Trim().Split(' ');
+            EnabledSwitch.IsChecked = fields[0] == "1";
+            if (fields.Length >= 5)
+            {
+                if (fields.Length > 5) mode = int.Parse(fields[5]);
+                if (fields.Length >= 7)
+                {
+                    var saved = fields.Skip(6).Select(int.Parse).TakeWhile(i => i > 0).ToArray();
+                    count = saved.Length;
+                    saved.CopyTo(readings, 0);
+                }
+                Zoom.Value = int.Parse(fields[2]);
+                Angle.Value = int.Parse(fields[3]);
+                if (fields[4] == "custom" && File.Exists("atmos.png"))
+                    image = Preset.Load("atmos.png");
+            }
+        }
+        new[] { Wallpaper, Thermal, Clocks, Time, Custom }[mode].IsChecked = true;
+        (count == 1 ? One : count == 4 ? Four : count == 6 ? Six : Two).IsChecked = true;
+        UpdateButtons();
+        Zoom.ValueChanged += (_, _) => Render();
+        Angle.ValueChanged += (_, _) => Render();
+        Render();
+        EnabledSwitch.Click += (_, _) => UpdateHint();
+        UpdateHint(false);
+    }
+
+    void Choose(object sender, RoutedEventArgs e)
+    {
+        mode = Thermal.IsChecked == true ? 1 : Clocks.IsChecked == true ? 2 : Time.IsChecked == true ? 3 :
+               Custom.IsChecked == true ? 4 : 0;
+        EnabledSwitch.IsChecked = true;
+        Render();
+    }
+
+    void ResizeGrid(object sender, RoutedEventArgs e)
+    {
+        count = int.Parse((string)((RadioButton)sender).Tag);
+        UpdateButtons();
+        EnabledSwitch.IsChecked = true;
+        Render();
+    }
+
+    void UpdateButtons()
+    {
+        customSample = null;
+        Metrics.Children.Clear();
+        Metrics.Columns = count == 1 ? 1 : 2;
+        for (int i = 0; i < count; ++i)
+        {
+            var button = new Button
+            {
+                Content = $"{i + 1}   {names[readings[i]]}",
+                Tag = i, Margin = new Thickness(3), Padding = new Thickness(4)
+            };
+            button.Click += Pick;
+            Metrics.Children.Add(button);
+        }
+    }
+
+    void Pick(object sender, RoutedEventArgs e)
+    {
+        int slot = (int)((Button)sender).Tag;
+        var choices = new UniformGrid { Columns = 3, Margin = new Thickness(16) };
+        var picker = new Window
+        {
+            Owner = owner, Title = $"选择第 {slot + 1} 项",
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("Canvas"), ShowInTaskbar = false, Content = choices
+        };
+        Theme.Attach(picker);
+        for (int i = 1; i < names.Length; ++i)
+        {
+            int index = i;
+            var option = new Button { Content = names[i], MinWidth = 128, Margin = new Thickness(4) };
+            if (index == readings[slot]) option.Style = (Style)FindResource("Primary");
+            option.Click += (_, _) =>
+            {
+                readings[slot] = index;
+                picker.DialogResult = true;
+            };
+            choices.Children.Add(option);
+        }
+        if (picker.ShowDialog() != true) return;
+        UpdateButtons();
+        EnabledSwitch.IsChecked = true;
+        Render();
+    }
+
+    // 预览和 USB 使用同一个绘制器。示例数据不读取本机的传感器或网络。
+    BitmapSource CustomSample()
+    {
+        if (customSample != null) return customSample;
+        GenerateSamples($"/dial {Selection}");
+        return customSample = Preset.Load("dial-preview.jpg");
+    }
+
+    static void GenerateSamples(string arguments)
+    {
+        using var job = Process.Start(new ProcessStartInfo(Path.GetFullPath("Panel.exe"), arguments)
+        {
+            UseShellExecute = false, CreateNoWindow = true
+        })!;
+        job.WaitForExit();
+        if (job.ExitCode != 0) throw new IOException("无法生成圆屏预览");
+    }
+
+    // 旋转与缩放只作用于输出图片，设备自身的旋转参数保持不变。
+    void Render()
+    {
+        ZoomLabel.Text = $"{Zoom.Value:F0}%";
+        AngleLabel.Text = $"{Angle.Value:F0}°";
+        bool wallpaper = mode == 0;
+        ImageOptions.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        DialInfo.Visibility = wallpaper ? Visibility.Collapsed : Visibility.Visible;
+        DialTitle.Text = new[] { "", "显卡温度与功耗", "处理器与显卡频率", "时钟日期", "自由组合" }[mode];
+        Combinations.Visibility = mode == 4 ? Visibility.Visible : Visibility.Collapsed;
+        Description.Visibility = mode == 4 ? Visibility.Collapsed : Visibility.Visible;
+        Description.Text = mode switch
+        {
+            1 => "中心显示 显卡核心温度，下方为显卡功耗。与机箱屏上的占用率互补。需要 NVIDIA 显卡。",
+            2 => "上方为 处理器频率，下方为 显卡频率。两条弧线分别表示对应的占用率。",
+            _ => "中心显示本地时间，外圈随秒数推进。可在机箱屏关闭时钟，将空间留给网络数据。"
+        };
+        Preview.ImageSource = Compose(wallpaper ? image : mode == 4 ? CustomSample() : samples[mode - 1], wallpaper ? Zoom.Value : 100);
+        PreviewHint.Text = wallpaper ? "壁纸预览    ·    480 × 480" : "示例数据    ·    480 × 480";
+        UpdateHint();
+    }
+
+    void UpdateHint(bool dirty = true)
+    {
+        Revert.IsEnabled = dirty;
+        Status.Text = Active ? (dirty ? "有未应用的修改" : "实时显示已启用") :
+            (dirty ? "应用后将切换到板载播放" : "实时显示已关闭，当前预览仅供编辑");
+    }
+
+    BitmapSource Compose(BitmapSource image, double zoom)
+    {
+        var canvas = new DrawingVisual();
+        double scale = 480 * zoom / 100 / Math.Min(image.PixelWidth, image.PixelHeight);
+        double width = scale * image.PixelWidth, height = scale * image.PixelHeight;
+        using (var g = canvas.RenderOpen())
+        {
+            g.DrawRectangle(Brushes.Black, null, new Rect(0, 0, 480, 480));
+            g.PushTransform(new RotateTransform(Angle.Value, 240, 240));
+            g.DrawImage(image, new Rect(240 - width / 2, 240 - height / 2, width, height));
+            g.Pop();
+        }
+        var bitmap = new RenderTargetBitmap(480, 480, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(canvas);
+        return bitmap;
+    }
+
+    void Import(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.StreamSource = stream;
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.EndInit();
+            image = bitmap;
+            mode = 0;
+            Wallpaper.IsChecked = true;
+            EnabledSwitch.IsChecked = true;
+            Zoom.Value = 100;
+            Render();
+        }
+        catch (Exception) { Status.Text = "无法读取图片，请选择其他文件"; }
+    }
+
+    void Browse(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp" };
+        if (picker.ShowDialog(owner) == true) Import(picker.FileName);
+    }
+
+    void OnDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            Import(files[0]);
+    }
+
+    void DefaultImage(object sender, RoutedEventArgs e)
+    {
+        image = mascot;
+        Zoom.Value = 82;
+        Render();
+    }
+
+    byte[] Encode()
+    {
+        var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+        encoder.Frames.Add(BitmapFrame.Create(Compose(image, Zoom.Value)));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
+    // 编辑板载内容时，后台暂时释放圆屏。机箱屏继续独立刷新。
+    void OpenStorage(object sender, RoutedEventArgs e)
+    {
+        // 板载只保存媒体文件，禁止将表盘示例数字写成静态图片。
+        using var engine = MainWindow.FindEngine();
+        bool takeOver = engine != null && MainWindow.NotifyTray(0x8004, 1);
+        try
+        {
+            var storage = new Storage(owner, Encode(), takeOver ? engine!.Id : 0);
+            if (storage.ShowDialog() == true)
+            {
+                EnabledSwitch.IsChecked = false;
+                Apply(sender, e);
+            }
+        }
+        finally
+        {
+            if (takeOver) MainWindow.NotifyTray(0x8004, 0);
+        }
+    }
+
+    // 保留原图以便重新构图，后台只读取已经缩放好的单帧 JPEG。
+    void Apply(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            bool custom = image != mascot;
+            if (custom)
+            {
+                var source = new PngBitmapEncoder();
+                source.Frames.Add(BitmapFrame.Create(new WriteableBitmap(image)));
+                using var file = File.Create("atmos.png");
+                source.Save(file);
+            }
+            File.WriteAllBytes("atmos.jpg.new", Encode());
+            File.Move("atmos.jpg.new", "atmos.jpg", true);
+            string kind = custom ? "custom" : "miku";
+            Preset.Write("atmos.txt", $"{(Active ? 1 : 0)} {Guid.NewGuid():N} {(int)Zoom.Value} {(int)Angle.Value} {kind} {mode} {Selection}");
+            UpdateHint(false);
+            Applied?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            new Prompt(owner, "无法保存圆屏设置", ex.Message).ShowModal();
+        }
+    }
+}

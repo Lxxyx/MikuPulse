@@ -13,6 +13,7 @@ constexpr wchar_t windowClass[] = L"MikuPulse.Tray";
 constexpr wchar_t runKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 enum Action { Open = 1, Reconnect, Startup, Quit, FirstPreset = 100 };
 enum State { Connecting, Online, Offline, Occupied };
+atomic<bool> editingStorage{false};
 atomic<bool> reconnect{false}, stopping{false};
 HWND window;
 NOTIFYICONDATAW icon{};
@@ -56,6 +57,11 @@ void updateIcon(DWORD operation = NIM_MODIFY) {
                             L"已连接";
     wstring tip = wstring(L"MikuPulse · ") + status;
     if (!current.empty()) tip += L"\n" + current;
+    string cooler;
+    ifstream("atmos.status") >> cooler;
+    if (cooler == "online") tip += L"\nATMOS II · 已连接";
+    if (cooler == "offline") tip += L"\nATMOS II · 未连接";
+    if (cooler == "busy") tip += L"\nATMOS II · 已被占用";
     wcsncpy_s(icon.szTip, tip.c_str(), _TRUNCATE);
     Shell_NotifyIconW(operation, &icon);
 }
@@ -158,6 +164,9 @@ LRESULT CALLBACK handle(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case callback:
         if (l == WM_LBUTTONDBLCLK) openEditor();
         if (l == WM_RBUTTONUP || l == WM_CONTEXTMENU) showMenu();
+        return 0;
+    case WM_APP + 4:
+        editingStorage = w != 0;
         return 0;
     case WM_APP + 3:
         readChoices();

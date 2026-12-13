@@ -10,8 +10,12 @@ Set a wallpaper and show live hardware stats, network speeds and service latency
 
 ![Chibi Miku with two columns and eight latency checks](docs/images/chibi.jpg)
 
-Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到小屏** (Apply). The display keeps updating after you close the editor. Double-click the tray icon to reopen settings or right-click to switch presets.
+Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到长屏** (Apply). The display keeps updating after you close the editor. Double-click the tray icon to reopen settings or right-click to switch presets.
 
 ![MikuPulse editor with presets, wallpaper preview and display settings](docs/images/editor.png)
+
+The **水冷圆屏** panel also supports the Cooler Master ATMOS II LCD. Pick 1, 2, 4 or 6 live metrics, or save a wallpaper to the cooler for offline playback.
+
+![ATMOS II LCD](docs/images/dials.png)
 
 [MIT license](LICENSE) · [Artwork and credits](docs/guide.md#致谢与授权)

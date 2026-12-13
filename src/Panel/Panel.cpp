@@ -29,12 +29,12 @@ void logmsg(string s) {
 }
 
 // 若原厂程序正在运行，就把屏幕交给它，避免两个程序轮流覆盖画面。
-bool busy() {
+bool running(const wchar_t* name, const wchar_t* other = nullptr) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     PROCESSENTRY32W p = {sizeof(p)};
     bool found = false;
     for (BOOL ok = Process32FirstW(snap, &p); ok; ok = Process32NextW(snap, &p)) {
-        if (!wcsicmp(p.szExeFile, L"AIGO.exe")) {
+        if (!wcsicmp(p.szExeFile, name) || (other && !wcsicmp(p.szExeFile, other))) {
             found = true;
         }
     }
@@ -83,20 +83,24 @@ bool connectLCD() {
     return dev != INVALID_HANDLE_VALUE;
 }
 
-// 每次读写一份 1025 字节的 HID 报告，首字节为报告 ID。等待超过 1.8 秒就取消本次传输。
-bool transfer(B* b, bool read = false) {
+// 两种设备的报告长度不同。每次传输单独等待，避免阻塞另一块屏。
+bool transferHid(HANDLE device, B* b, DWORD size, bool read = false) {
     OVERLAPPED ov = {};
     ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     DWORD n = 0;
-    BOOL ok = read ? ReadFile(dev, b, 1025, &n, &ov) : WriteFile(dev, b, 1025, &n, &ov);
+    BOOL ok = read ? ReadFile(device, b, size, &n, &ov) : WriteFile(device, b, size, &n, &ov);
     if (!ok && GetLastError() == ERROR_IO_PENDING) {
         if (WaitForSingleObject(ov.hEvent, 1800) != WAIT_OBJECT_0) {
-            CancelIoEx(dev, &ov);
+            CancelIoEx(device, &ov);
         }
-        ok = GetOverlappedResult(dev, &ov, &n, TRUE);
+        ok = GetOverlappedResult(device, &ov, &n, TRUE);
     }
     CloseHandle(ov.hEvent);
-    return ok && n == 1025;
+    return ok && n == size;
+}
+
+bool transfer(B* b, bool read = false) {
+    return transferHid(dev, b, 1025, read);
 }
 
 int seq = 0;
@@ -200,6 +204,7 @@ bool frame(vector<B>& jpg) {
 
 #include "Monitor.h"
 #include "Tray.h"
+#include "Atmos.h"
 #include <chrono>
 
 // 设置页预览使用固定样例，避免拖动滑块时反复联网或占用实屏。
@@ -321,7 +326,7 @@ void displayLoop() {
                 continue;
             }
             retry = now + 5000;
-            if (busy()) {
+            if (running(L"AIGO.exe")) {
                 disconnect(Tray::Occupied);
                 continue;
             }
@@ -337,7 +342,7 @@ void displayLoop() {
         // 设备心跳与预设的画面刷新间隔相互独立。
         if (now >= heartbeat) {
             heartbeat = now + 5000;
-            if (busy()) {
+            if (running(L"AIGO.exe")) {
                 disconnect(Tray::Occupied);
                 continue;
             }
@@ -351,7 +356,7 @@ void displayLoop() {
                           screen.cfg.show(Display::Sites) ? screen.cfg.services : 0);
         if (first || changed || now >= due) {
             due = now + 1000 * screen.cfg.interval;
-            m.sample();
+            m = readMetrics();
             if (!present(screen, m, jpg, !first && !changed)) {
                 logmsg("Frame failed");
                 disconnect(Tray::Offline);
@@ -375,10 +380,16 @@ void displayLoop() {
 }
 
 int run(LPWSTR arg) {
+    if (!wcsncmp(arg, L"/dial ", 6)) return Atmos::customPreview(arg + 6);
+    if (!wcscmp(arg, L"/dials")) return Atmos::previews();
     if (!wcscmp(arg, L"/draft")) return renderDraft();
     logfile = _wfopen(L"screen.log", L"w");
     if (!logfile) return 1;
-    return Tray::run(displayLoop);
+    return Tray::run([] {
+        thread cooler(Atmos::run);
+        displayLoop();
+        cooler.join();
+    });
 }
 
 // 从登录项启动时工作目录可能不同，统一以程序所在目录寻找背景和图标。

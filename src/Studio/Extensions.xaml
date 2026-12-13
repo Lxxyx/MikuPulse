@@ -1,0 +1,94 @@
+<UserControl x:Class="MikuPulse.Extensions" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" AllowDrop="True" Drop="OnDrop"
+    Foreground="{DynamicResource Text}" FontSize="14">
+    <Grid x:Name="LayoutRoot">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="76"/>
+            <RowDefinition/>
+            <RowDefinition Height="124"/>
+            <RowDefinition Height="66"/>
+        </Grid.RowDefinitions>
+        <StackPanel x:Name="Modes">
+                <RadioButton x:Name="Wallpaper" Content="壁纸" Style="{StaticResource Choice}" Margin="0,4" Height="42" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Thermal" Content="温度与功耗" Style="{StaticResource Choice}" Margin="0,4" Height="42" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Clocks" Content="处理器与显卡频率" Style="{StaticResource Choice}" Margin="0,4" Height="42" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Time" Content="时钟日期" Style="{StaticResource Choice}" Margin="0,4" Height="42" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Custom" Content="自由组合" Style="{StaticResource Choice}" Margin="0,4" Height="42" GroupName="dialMode" Click="Choose"/>
+            </StackPanel>
+
+        <DockPanel Margin="0,0,0,12">
+            <CheckBox x:Name="EnabledSwitch" DockPanel.Dock="Right" Content="实时显示" VerticalAlignment="Center"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="酷冷至尊   ·   ATMOS II LCD" Foreground="{DynamicResource Subtle}" FontSize="13" Margin="1,0,0,2"/>
+                <TextBlock Text="水冷圆屏" FontSize="27" FontWeight="SemiBold"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="466"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <Border Background="#101923" CornerRadius="12">
+                <Grid>
+                    <TextBlock x:Name="PreviewHint" Foreground="#AEC1D0" Margin="20,15" FontSize="13"/>
+                    <Ellipse Width="404" Height="404" Stroke="#375363" StrokeThickness="1.5"/>
+                    <Ellipse Width="390" Height="390">
+                        <Ellipse.Fill><ImageBrush x:Name="Preview" Stretch="UniformToFill"/></Ellipse.Fill>
+                    </Ellipse>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="26">
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel x:Name="DialInfo" Visibility="Collapsed">
+                        <TextBlock x:Name="DialTitle" FontSize="18" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Description" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" Margin="0,8,0,12" LineHeight="22"/>
+                        <StackPanel x:Name="Combinations">
+                            <UniformGrid Columns="4" Margin="-2,8,-2,8">
+                                <RadioButton x:Name="One" GroupName="parts" Content="单项" Tag="1" Style="{StaticResource Choice}" Click="ResizeGrid"/>
+                                <RadioButton x:Name="Two" GroupName="parts" Content="双项" Tag="2" Style="{StaticResource Choice}" Click="ResizeGrid"/>
+                                <RadioButton x:Name="Four" GroupName="parts" Content="四分" Tag="4" Style="{StaticResource Choice}" Click="ResizeGrid"/>
+                                <RadioButton x:Name="Six" GroupName="parts" Content="六分" Tag="6" Style="{StaticResource Choice}" Click="ResizeGrid"/>
+                            </UniformGrid>
+                            <UniformGrid x:Name="Metrics" Columns="2" Margin="-3,0,-3,10"/>
+                        </StackPanel>
+                        <TextBlock Text="实际读数约每秒更新" Foreground="{DynamicResource Accent}" Margin="0,0,0,14"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ImageOptions">
+                    <TextBlock Text="冷头壁纸" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="可拖入 PNG、JPG 或 BMP 图片" Margin="0,4,0,13" Foreground="{DynamicResource Subtle}"/>
+                    <UniformGrid Columns="2" Margin="-4,0">
+                        <Button Click="Browse" Content="导入图片" Margin="4,0"/>
+                        <Button Click="DefaultImage" Content="内置初音" Margin="4,0"/>
+                    </UniformGrid>
+                    <DockPanel Margin="0,17,0,3">
+                        <TextBlock x:Name="ZoomLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
+                        <TextBlock Text="缩放"/>
+                    </DockPanel>
+                    <Slider x:Name="Zoom" Minimum="45" Maximum="220" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                    </StackPanel>
+                    <DockPanel Margin="0,12,0,3">
+                        <TextBlock x:Name="AngleLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
+                        <TextBlock Text="旋转"/>
+                    </DockPanel>
+                    <Slider x:Name="Angle" Minimum="-180" Maximum="180" TickFrequency="15" IsSnapToTickEnabled="True"/>
+
+                </StackPanel>
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="24,0">
+            <DockPanel VerticalAlignment="Center">
+                <Button x:Name="StorageButton" DockPanel.Dock="Right" Content="管理板载媒体" Click="OpenStorage"/>
+                <StackPanel>
+                    <TextBlock Text="板载播放" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="关闭实时显示或退出后台后，由冷头播放已写入的图片或视频。" Foreground="{DynamicResource Subtle}" Margin="0,6,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" x:Name="Accept" Style="{StaticResource Primary}" Width="140" Content="应用到圆屏" Click="Apply"/>
+            <Button DockPanel.Dock="Right" x:Name="Revert" Content="撤销修改" Click="Undo" Margin="0,0,12,0"/>
+            <TextBlock Foreground="{DynamicResource Subtle}" x:Name="Status" VerticalAlignment="Center"/>
+        </DockPanel>
+    </Grid>
+</UserControl>

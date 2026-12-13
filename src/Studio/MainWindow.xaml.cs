@@ -82,7 +82,9 @@ public partial class MainWindow : Window
             UpdateStatus();
             monitor.Start();
         });
-        Closing += (_, e) => e.Cancel = !Discard();
+        Closing += (_, e) => e.Cancel = !Discard() ||
+            (round?.Dirty == true && !new Prompt(this, "放弃圆屏修改？",
+                "尚未应用的圆屏设置将丢失。", "放弃修改").ShowModal());
     }
 
     const string Chibi = "chibi";
@@ -158,7 +160,7 @@ public partial class MainWindow : Window
             var dot = new Shape.Ellipse { Width = 21, Height = 21, Stroke = new SolidColorBrush(Color.FromArgb(60, 60, 80, 100)), Fill = (Brush)new BrushConverter().ConvertFromString(tones[i])! };
             AddChoice(Palette, colors, dot, "color", titles[i]);
         }
-        foreach (var title in new[] { "CPU", "GPU", "显存", "内存", "出口地区", "时钟", "服务延迟", "网速流量" })
+        foreach (var title in new[] { "处理器", "显卡", "显存", "内存", "出口地区", "时钟", "服务延迟", "网速流量" })
         {
             var toggle = new CheckBox { Content = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 9, 0), FontSize = 13 };
             (blocks.Count < 4 ? Hardware : Network).Children.Add(toggle);
@@ -447,7 +449,7 @@ public partial class MainWindow : Window
         Startup.IsChecked = key.GetValue("MikuPulse") != null;
     });
 
-    static Process? FindEngine() => Process.GetProcessesByName("Panel").FirstOrDefault(p =>
+    internal static Process? FindEngine() => Process.GetProcessesByName("Panel").FirstOrDefault(p =>
     {
         try { return string.Equals(p.MainModule?.FileName, Engine, StringComparison.OrdinalIgnoreCase) && !p.HasExited; }
         catch { return false; }
@@ -459,7 +461,7 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window, int message, IntPtr action, IntPtr data);
 
-    static bool NotifyTray(int message, int action)
+    internal static bool NotifyTray(int message, int action)
     {
         var window = FindWindow("MikuPulse.Tray", null);
         return window != IntPtr.Zero && PostMessage(window, message, action, IntPtr.Zero);
@@ -489,17 +491,64 @@ public partial class MainWindow : Window
             Presets.Items.Refresh();
     }
 
+    // 扩展屏与主屏共用一个后台和自启项，设备设置单独保存。
+    Extensions? round;
+
+    void SelectDevice(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        bool cooler = sender == ExtensionsButton;
+        if (cooler && round == null) LoadRoundPage();
+        RoundList.Visibility = RoundPage.Visibility = cooler ? Visibility.Visible : Visibility.Collapsed;
+        CaseList.Visibility = CasePage.Visibility = cooler ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void LoadRoundPage() => Safe(() =>
+    {
+        if (round != null) RoundList.Children.Remove(round.Modes);
+        var page = new Extensions(this, RoundList);
+        page.ResetRequested += LoadRoundPage;
+        page.Applied += () =>
+        {
+            using var engine = FindEngine();
+            if (page.Active && engine == null) Process.Start(Engine);
+            UpdateStatus();
+        };
+        RoundPage.Content = round = page;
+    });
+
+    static string ReadCoolerStatus(Process? engine)
+    {
+        const string prefix = "";
+        if (!File.Exists("atmos.txt")) return prefix + "未启用";
+        var config = File.ReadAllText("atmos.txt").Split(' ');
+        if (config[0] != "1") return prefix + "板载播放";
+        if (engine == null) return prefix + "后台未运行";
+        if (!File.Exists("atmos.status")) return prefix + "连接中";
+        var state = File.ReadAllText("atmos.status").Split(' ');
+        if (state.Length != 3 || state[2] != engine.Id.ToString() || state[1] != config[1])
+            return prefix + "连接中";
+        return prefix + (state[0] switch
+        {
+            "online" => "已连接",
+            "busy" => "已被占用",
+            _ => "未连接"
+        });
+    }
+
     void UpdateStatus()
     {
         using var engine = FindEngine();
         string applied = "";
         try
         {
+            CoolerStatus.Text = ReadCoolerStatus(engine);
             SyncTray();
             applied = File.ReadAllText("applied.txt").Trim();
         }
         catch (IOException) { }
         bool online = engine != null && applied == $"{engine.Id} {revision}";
+        CaseStatus.Text = engine == null ? "后台未运行" : online ? "已连接" : "等待连接";
         Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
         string name = items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse";
         Status.Text = engine == null ? "后台未运行，点击右侧重新连接" :

@@ -22,3 +22,7 @@ node_modules/
 editor.txt
 tray.txt
 tray-active.tmp
+atmos.txt
+atmos.jpg
+atmos.png
+atmos.status

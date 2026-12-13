@@ -28,6 +28,14 @@ $resource = 'rc /nologo /fo build\AppIcon.res src\Panel\AppIcon.rc'
 & cmd.exe /d /c ('call "' + $dev + '" -arch=x64 && ' + $resource + ' && ' + $compile)
 if ($LASTEXITCODE) { throw 'Native build failed' }
 
+$dials = Start-Process "$stage\Panel.exe" -ArgumentList '/dials' -WindowStyle Hidden -PassThru -Wait
+if ($dials.ExitCode) { throw 'Round display previews failed' }
+
+foreach ($items in '7', '5 6', '7 8 5 6', '7 8 5 6 12 13') {
+    $job = Start-Process "$stage\Panel.exe" -ArgumentList "/dial $items" -WindowStyle Hidden -PassThru -Wait
+    if ($job.ExitCode) { throw "Round display layout failed: $items" }
+}
+
 # Only distribute the explicitly selected payload. No local profiles or diagnostics.
 $payload = 'Panel.exe','Default.png','Chibi.png','icons','flags' | ForEach-Object { Join-Path $stage $_ }
 Compress-Archive -Path $payload -DestinationPath build\Panel.zip -Force

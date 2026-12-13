@@ -10,8 +10,12 @@
 
 ![Q 版初音 · 双列布局与八项服务延迟](docs/images/chibi.jpg)
 
-退出 AIGO 托盘程序，运行下载的 EXE，选好预设后点击「应用到小屏」。关闭窗口后小屏继续刷新。双击托盘图标打开设置，右键切换预设。
+退出 AIGO 托盘程序，运行下载的 EXE，选好预设后点击「应用到长屏」。关闭窗口后小屏继续刷新。双击托盘图标打开设置，右键切换预设。
 
 ![MikuPulse 设置界面，包含预设、壁纸预览和显示选项](docs/images/editor.png)
+
+在「水冷圆屏」中设置酷冷至尊 ATMOS II LCD。可组合 1、2、4 或 6 项实时读数，也可将壁纸写入冷头离线播放。
+
+![ATMOS II LCD](docs/images/dials.png)
 
 [MIT 许可](LICENSE) · [素材与致谢](docs/guide.md#致谢与授权)
