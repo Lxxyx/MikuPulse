@@ -22,8 +22,10 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) { throw 'Install the Visual Studio Desktop development with C++ workload.' }
 $dev = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
-$compile = 'cl /nologo /utf-8 /std:c++17 /EHsc /O1 /MT /DUNICODE /D_UNICODE /Ibuild /Fo:build\Panel.obj /Fe:build\payload\Panel.exe src\Panel\Panel.cpp /link /SUBSYSTEM:WINDOWS'
-& cmd.exe /d /c ('call "' + $dev + '" -arch=x64 && ' + $compile)
+# 两个后台进程与设置窗口共用同一套多尺寸图标。
+$compile = 'cl /nologo /utf-8 /std:c++17 /EHsc /O1 /MT /DUNICODE /D_UNICODE /Ibuild /Fo:build\Panel.obj /Fe:build\payload\Panel.exe src\Panel\Panel.cpp build\AppIcon.res /link /SUBSYSTEM:WINDOWS'
+$resource = 'rc /nologo /fo build\AppIcon.res src\Panel\AppIcon.rc'
+& cmd.exe /d /c ('call "' + $dev + '" -arch=x64 && ' + $resource + ' && ' + $compile)
 if ($LASTEXITCODE) { throw 'Native build failed' }
 
 $fps = $compile.Replace('Panel.obj','Fps.obj').Replace('Panel.exe','Fps.exe').Replace('Panel.cpp','Fps.cpp')
