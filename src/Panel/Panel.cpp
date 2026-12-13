@@ -199,6 +199,7 @@ bool frame(vector<B>& jpg) {
 }
 
 #include "Monitor.h"
+#include "FpsClient.h"
 
 // 设置页预览使用固定样例，避免拖动滑块时反复联网或占用实屏。
 int renderDraft() {
@@ -207,6 +208,7 @@ int renderDraft() {
         return 4;
     }
     Metrics m;
+    m.fps = 144;
     int sample[] = {16, 38, 28, 49};
     copy(sample, sample + 4, m.value);
     m.cpuGHz = 4.46;
@@ -225,7 +227,7 @@ int renderDraft() {
         }
     }
     screen.net.result[0].country = L"JP";
-    for (int k = 1; k <= 4; k++) {
+    for (int k = 1; k <= serviceCount; k++) {
         screen.net.result[k].ms = 105 + k * 32;
     }
     vector<B> jpg;
@@ -295,8 +297,10 @@ int run(LPWSTR arg) {
     }
     Sleep(1500);
 
-    // 正常情况下每秒画一帧，每五帧发一次心跳。网络请求在后台执行。
+    // 独立于采样间隔，每秒检查设置，每 5 秒发送一次设备心跳。
     ULONGLONG next = GetTickCount64();
+    FpsClient fps;
+    int due = 0;
     for (int tick = 0;; tick++) {
         if (tick && tick % 5 == 0) {
             if (busy()) {
@@ -312,28 +316,32 @@ int run(LPWSTR arg) {
             }
         }
         bool changed = loadPreset(screen);
-        screen.net.update(screen.cfg.show(Display::Region), screen.cfg.show(Display::Sites));
-        m.sample();
-        if (!screen.draw(m, jpg)) {
-            logmsg("Render failed");
-            return 5;
+        screen.net.update(screen.cfg.show(Display::Region),
+                          screen.cfg.show(Display::Sites) ? screen.cfg.services : 0);
+        if (changed || tick >= due) {
+            due = tick + screen.cfg.interval;
+            m.fps = fps.read(screen.cfg.layout != 2 && screen.cfg.fps);
+            m.sample();
+            if (!screen.draw(m, jpg)) {
+                logmsg("Render failed");
+                return 5;
+            }
+            if (!frame(jpg)) {
+                logmsg("Frame failed");
+                return 8;
+            }
+            if (tick == 0 || changed) {
+                ofstream status("applied.txt");
+                status << GetCurrentProcessId() << " " << screen.cfg.revision;
+            }
+            if (tick == 0 || tick == 10 || tick == 60) {
+                char info[240];
+                sprintf_s(info, "Frame %d bytes=%zu CPU=%d GPU=%d VRAM=%d RAM=%d down=%.0f up=%.0f",
+                          tick, jpg.size(), m.value[0], m.value[1], m.value[2], m.value[3],
+                          m.speed[0], m.speed[1]);
+                logmsg(info);
+            }
         }
-        if (!frame(jpg)) {
-            logmsg("Frame failed");
-            return 8;
-        }
-        if (tick == 0 || changed) {
-            ofstream status("applied.txt");
-            status << GetCurrentProcessId() << " " << screen.cfg.revision;
-        }
-        if (tick == 0 || tick == 10 || tick == 60) {
-            char info[240];
-            sprintf_s(info, "Frame %d bytes=%zu CPU=%d GPU=%d VRAM=%d RAM=%d down=%.0f up=%.0f",
-                      tick, jpg.size(), m.value[0], m.value[1], m.value[2], m.value[3], m.speed[0],
-                      m.speed[1]);
-            logmsg(info);
-        }
-
         // 按预定帧时刻计时，扣除采样、绘制和传输已经花掉的时间。
         next += 1000;
         auto now = GetTickCount64();

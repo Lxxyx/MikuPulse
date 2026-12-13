@@ -21,11 +21,30 @@ struct HttpHandle {
     }
 };
 
-// 下标 0 用 Cloudflare 查询出口地区，1 到 4 的顺序与画面上的四个站点图标一致。
+// 第 0 项只取出口地区，其他项的顺序与预设位标记及选择窗口一致。
+struct Endpoint {
+    const wchar_t* host;
+    const wchar_t* path;
+    const char* title;
+    const wchar_t* icon;
+};
+
+constexpr Endpoint endpoints[] = {{L"www.cloudflare.com", L"/cdn-cgi/trace", nullptr, L""},
+                                  {L"www.google.com", L"/generate_204", nullptr, L"google"},
+                                  {L"www.youtube.com", L"/generate_204", nullptr, L"youtube"},
+                                  {L"github.com", L"/", nullptr, L"github"},
+                                  {L"chatgpt.com", L"/", "ChatGPT", L"chatgpt"},
+                                  {L"claude.ai", L"/login", "Claude", L"claude"},
+                                  {L"gemini.google.com", L"/", "Gemini", L"gemini"},
+                                  {L"www.cloudflare.com", L"/", "Cloudflare", L"cloudflare"},
+                                  {L"www.microsoft.com", L"/en-us/", "Microsoft", L"microsoft"},
+                                  {L"x.com", L"/", "X", L"x"},
+                                  {L"telegram.org", L"/", "Telegram", L"telegram"},
+                                  {L"discord.com", L"/", "Discord", L"discord"}};
+constexpr int serviceCount = sizeof(endpoints) / sizeof(endpoints[0]) - 1;
+
 Probe probe(int i) {
-    const wchar_t* host[] = {L"www.cloudflare.com", L"www.google.com", L"www.youtube.com",
-                             L"github.com", L"chatgpt.com"};
-    const wchar_t* path[] = {L"/cdn-cgi/trace", L"/generate_204", L"/generate_204", L"/", L"/"};
+    const auto& site = endpoints[i];
     Probe out;
     out.ms = -2;
     WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg = {};
@@ -41,17 +60,21 @@ Probe probe(int i) {
         return out;
     }
     WinHttpSetTimeouts(session.h, 3500, 3500, 3500, 4500);
-    HttpHandle con{WinHttpConnect(session.h, host[i], 443, 0)};
+    HttpHandle con{WinHttpConnect(session.h, site.host, 443, 0)};
     if (!con.h) {
         return out;
     }
-    HttpHandle req{WinHttpOpenRequest(con.h, (i == 0 || i == 4) ? L"GET" : L"HEAD", path[i],
+    HttpHandle req{WinHttpOpenRequest(con.h, (i == 0 || site.title) ? L"GET" : L"HEAD", site.path,
                                       nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE)};
     if (!req.h) {
         return out;
     }
     DWORD flags = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
     WinHttpSetOption(req.h, WINHTTP_OPTION_DISABLE_FEATURE, &flags, sizeof(flags));
+
+    // Gemini 的标题位于页面较后的位置。协商压缩传输，读到标题即停止。
+    DWORD compression = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
+    WinHttpSetOption(req.h, WINHTTP_OPTION_DECOMPRESSION, &compression, sizeof(compression));
 
     // 计时从发送请求开始，收到响应头就停止。因此这里展示的是 HTTPS 请求耗时。
     auto start = chrono::steady_clock::now();
@@ -66,20 +89,23 @@ Probe probe(int i) {
     WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr,
                         &out.code, &len, nullptr);
     if (out.code != ((i == 1 || i == 2) ? 204 : 200)) {
-        if (out.code == 403 || out.code == 429) {
+        if ((out.code >= 300 && out.code < 400) || out.code == 401 || out.code == 403 ||
+            out.code == 429) {
             out.ms = -3;
         }
         return out;
     }
 
-    // 只有地区查询和 ChatGPT 检测需要读取正文。地区只保留 loc，网页标题匹配也只表示首页可达。
-    if (i == 0 || i == 4) {
+    // 只对需要校验标题的站点和地区查询读取正文。地区只保留 loc，网页标题匹配也只表示首页可达。
+    if (i == 0 || site.title) {
         string body;
         char buf[4096];
         DWORD n;
-        while (body.size() < 65536 && WinHttpReadData(req.h, buf, sizeof(buf), &n) && n) {
+        while (body.size() < (i == 6 ? 1572864 : 65536) &&
+               WinHttpReadData(req.h, buf, sizeof(buf), &n) && n) {
             body.append(buf, n);
-            if (i == 4 && body.find("<title>ChatGPT") != string::npos) {
+            if (site.title && body.find("</title>", body.size() > n + 8 ? body.size() - n - 8
+                                                                        : 0) != string::npos) {
                 break;
             }
         }
@@ -97,9 +123,14 @@ Probe probe(int i) {
             if (out.country.size() != 2) {
                 return Probe{-2};
             }
-        } else if (body.find("<title>ChatGPT") == string::npos) {
-            out.ms = -3;
-            return out;
+        } else {
+            auto begin = body.find("<title");
+            auto end = body.find("</title>", begin);
+            if (begin == string::npos || end == string::npos ||
+                body.substr(begin, end - begin).find(site.title) == string::npos) {
+                out.ms = -3;
+                return out;
+            }
         }
     }
     out.ms = elapsed;
@@ -107,24 +138,24 @@ Probe probe(int i) {
 }
 
 struct Network {
-    Probe result[5];
-    future<Probe> jobs[5];
+    Probe result[serviceCount + 1];
+    future<Probe> jobs[serviceCount + 1];
     ULONGLONG next = 0;
     unique_ptr<Bitmap> flag;
     wstring name;
 
     // 每分钟并发发起一轮请求。只取已完成的结果，避免阻塞绘图。
-    void update(bool region = true, bool sites = true) {
+    void update(bool region, int services) {
         auto now = GetTickCount64();
         if (now >= next) {
-            for (int i = 0; i < 5; i++) {
-                if ((i == 0 ? region : sites) && !jobs[i].valid()) {
+            for (int i = 0; i <= serviceCount; i++) {
+                if ((i == 0 ? region : (services & (1 << (i - 1)))) && !jobs[i].valid()) {
                     jobs[i] = async(launch::async, probe, i);
                 }
             }
             next = now + 60000;
         }
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i <= serviceCount; i++) {
             if (!jobs[i].valid() ||
                 (jobs[i].wait_for(chrono::seconds(0)) != future_status::ready)) {
                 continue;

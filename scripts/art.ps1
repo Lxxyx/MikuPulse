@@ -4,19 +4,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force "$Destination\icons" | Out-Null
 
-$icon = [Drawing.Bitmap]::new(64,64)
-$g = [Drawing.Graphics]::FromImage($icon)
-$g.SmoothingMode = 'AntiAlias'
-$g.Clear([Drawing.Color]::FromArgb(0,111,128))
+& "$PSScriptRoot\app-icon.ps1"
 $pen = [Drawing.Pen]::new([Drawing.Color]::White,4)
-$pen.LineJoin = 'Round'
-$g.DrawLines($pen,[Drawing.Point[]]@('6,32','18,32','25,14','36,50','43,32','58,32'))
-$stream = [IO.File]::Create("$PSScriptRoot\..\src\Studio\Panel.ico")
-[Drawing.Icon]::FromHandle($icon.GetHicon()).Save($stream)
-$stream.Dispose()
-$g.Dispose()
-$icon.Dispose()
-
 $bmp = [Drawing.Bitmap]::new(2172,724)
 $g = [Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = 'AntiAlias'

@@ -11,6 +11,7 @@ using namespace Gdiplus;
 
 // 四项占用率依次是 CPU、GPU、显存和内存，-1 表示暂无数据。网络下标 0 为下载，1 为上传。
 struct Metrics {
+    int fps = -1;
     int value[4] = {-1, -1, -1, -1};
     double speed[2] = {}, history[2][36] = {};
     ULONGLONG time = 0, prev[2] = {}, total = 0, idle = 0;
@@ -154,7 +155,7 @@ struct Metrics {
 struct Canvas {
     Network net;
     Display cfg;
-    unique_ptr<Bitmap> icons[4];
+    unique_ptr<Bitmap> icons[serviceCount];
     Bitmap base{1920, 462, PixelFormat24bppRGB}, img{1920, 462, PixelFormat24bppRGB};
     Graphics g{&img};
     Color mint{110, 255, 218}, white{243, 255, 255}, pink{255, 79, 140}, soft{177, 209, 216},
@@ -167,10 +168,9 @@ struct Canvas {
         if (!preferred.IsAvailable()) {
             displayFont = L"Microsoft YaHei UI";
         }
-        const wchar_t* files[] = {L"icons\\google.png", L"icons\\youtube.png", L"icons\\github.png",
-                                  L"icons\\chatgpt.png"};
-        for (int i = 0; i < 4; i++) {
-            icons[i] = make_unique<Bitmap>(files[i]);
+        for (int i = 0; i < serviceCount; i++) {
+            auto path = wstring(L"icons\\") + endpoints[i + 1].icon + L".png";
+            icons[i] = make_unique<Bitmap>(path.c_str());
         }
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -196,31 +196,45 @@ struct Canvas {
         if (gb.DrawImage(&bg, Rect(dx, dy, dw, dh), 0, 0, w, h, UnitPixel) != Ok) {
             return false;
         }
-        if (dw < 1920) {
-            int edge = cfg.right ? dw - 120 : dx;
-            Color black(255, 0, 0, 0), clear(0, 0, 0, 0);
-            LinearGradientBrush blend(Point(edge - 1, 0), Point(edge + 121, 0),
-                                      cfg.right ? clear : black, cfg.right ? black : clear);
-            gb.FillRectangle(&blend, edge, 0, 120, 462);
-        }
-
         const Color colors[] = {Color(110, 255, 218), Color(110, 198, 255), Color(197, 168, 255),
                                 Color(255, 192, 100), Color(249, 251, 255)};
         mint = colors[cfg.accent];
-        if (!cfg.show(255) || !cfg.shade) {
+        // 在缩略蒙版里计算连续的透明度曲线，随壁纸一起缓存，不占用每帧采样时间。
+        // 原图窄于屏幕时只柔化接缝，人物一侧保留原色。
+        auto smooth = [](double t) {
+            t = clamp(t, 0., 1.);
+            return t * t * (3. - 2. * t);
+        };
+        double depth = cfg.layout != 2 && (cfg.mask || cfg.fps) ? cfg.shade / 100. : 0.;
+        if (depth == 0 && dw >= 1920 && dh >= 462) {
             return true;
         }
-
-        // 深色蒙版跟随内容位置，纯壁纸时保留原图亮度。
-        Color shade(cfg.shade * 255 / 100, 0, 6, 11);
-        SolidBrush veil(shade);
-        if (cfg.right) {
-            gb.TranslateTransform(1920, 0);
-            gb.ScaleTransform(-1, 1);
+        constexpr int width = 480, height = 116;
+        vector<ARGB> alpha(width * height);
+        for (int row = 0; row < height; row++) {
+            double y = (row + .5) * 462 / height;
+            double vertical = (y - 231) / 231.;
+            for (int col = 0; col < width; col++) {
+                double x = 4 * col + 2;
+                double u = cfg.right ? 1920 - x : x;
+                double horizontal = (u - 580) / 760.;
+                // 文字周围最深，远离文字后向四边自然散开，人物和发丝上不留矩形边界。
+                double density = exp(-.25 * horizontal * horizontal - .43 * pow(vertical, 4));
+                double soft = 1. - smooth((u - 940 + 65 * vertical * vertical) / 630.);
+                double light = 1. - depth * density * soft;
+                if (dw < 1920) {
+                    light *= smooth((u - (1920 - dw)) / 145.);
+                }
+                if (dh < 462) {
+                    light *= smooth(min(y - dy, dy + dh - y) / 60.);
+                }
+                alpha[row * width + col] = ARGB(round(255 * (1. - light))) << 24;
+            }
         }
-        gb.FillRectangle(&veil, 0, 0, 1190, 462);
-        LinearGradientBrush fade(Point(1188, 0), Point(1432, 0), shade, Color(0, 0, 9, 14));
-        gb.FillRectangle(&fade, 1190, 0, 240, 462);
+        Bitmap veil(width, height, width * 4, PixelFormat32bppPARGB, (BYTE*)alpha.data());
+        ImageAttributes edges;
+        edges.SetWrapMode(WrapModeTileFlipXY);
+        gb.DrawImage(&veil, Rect(0, 0, 1920, 462), 0, 0, width, height, UnitPixel, &edges);
         return true;
     }
 
@@ -262,7 +276,7 @@ struct Canvas {
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         g.DrawImage(icons[k].get(), x - r, y - r, size, size);
         g.SetInterpolationMode(mode);
-        if (k == 3 && net.result[4].ms >= 0) {
+        if (k >= 3 && k <= 5 && net.result[k + 1].ms >= 0) {
             SolidBrush br(mint);
             g.FillEllipse(&br, x + r - 3, y - r - 2, 9, 9);
         }
@@ -330,13 +344,13 @@ struct Canvas {
         const wchar_t* names[] = {L"CPU", L"GPU", L"VRAM", L"RAM"};
         int count = 0, slot = 0;
         for (int i = 0; i < 4; ++i) {
-            if (cfg.show(1 << i)) {
+            if (cfg.show(1 << i) || (i == 1 && cfg.fps)) {
                 ++count;
             }
         }
         int cols = columns ? min(2, count) : count;
         for (int i = 0; i < 4; ++i) {
-            if (!cfg.show(1 << i)) {
+            if (!cfg.show(1 << i) && !(i == 1 && cfg.fps)) {
                 continue;
             }
             int span = columns ? 534 : 1162;
@@ -345,6 +359,17 @@ struct Canvas {
             int y = columns ? (count > 2 ? 47 + slot / 2 * 209 : 151) : (network ? 47 : 151);
             int v = m.value[i];
             ++slot;
+            if (i == 1 && cfg.fps) {
+                wstring rate = m.fps < 0 ? L"--" : to_wstring(m.fps);
+                if (!cfg.show(Display::Gpu)) {
+                    hardware(i, x, y);
+                    label(L"FPS", x + 55, y, 31, mint);
+                    label(rate, x, y + 31, 68, white);
+                    label(L"前台应用", x, y + 122, 27, muted);
+                    continue;
+                }
+                label(rate + L" FPS", x + 136, y + 5, rate.size() > 3 ? 20 : 23, white);
+            }
             hardware(i, x, y);
             label(names[i], x + 55, y, 31, mint);
             int w = (int)label(v < 0 ? L"--" : to_wstring(v), x - 2, y + 31, 68, white);
@@ -371,16 +396,22 @@ struct Canvas {
     }
 
     // 子区块内部使用相同的局部坐标，两种版式只移动原点。
-    void drawRegion() {
+    void drawRegion(int extra = 0) {
         bool sites = cfg.show(Display::Sites), region = cfg.show(Display::Region);
         bool clockOn = cfg.show(Display::Clock);
         int top = sites ? 246 : 300;
         SYSTEMTIME t;
         GetLocalTime(&t);
         wchar_t clock[16];
-        swprintf_s(clock, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond);
+        if (cfg.seconds) {
+            swprintf_s(clock, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond);
+        } else {
+            swprintf_s(clock, L"%02d:%02d", t.wHour, t.wMinute);
+        }
         if (clockOn) {
-            label(clock, region ? 402 : 242, top, 37, white);
+            label(clock,
+                  (region ? 402 + extra : 242 + extra / 2) + (cfg.seconds ? 0 : (region ? 56 : 28)),
+                  top, 37, white);
         }
         if (region) {
             int fx = clockOn ? 82 : 228, fy = top;
@@ -406,8 +437,33 @@ struct Canvas {
         if (!region && !clockOn) {
             g.TranslateTransform(0, -39);
         }
-        for (int k = 0; k < 4; k++) {
-            int x = 131 + 130 * k, ms = net.result[k + 1].ms;
+        vector<int> visible;
+        for (int k = 0; k < serviceCount && visible.size() < 8; k++) {
+            if (cfg.services & (1 << k)) {
+                visible.push_back(k);
+            }
+        }
+        int count = (int)visible.size();
+        for (int i = 0; i < count; i++) {
+            int k = visible[i], ms = net.result[k + 1].ms;
+            // 5 至 8 项按两排等分。紧凑模式共用毫秒单位，避免数字互相挤压。
+            if (count > 4) {
+                int cols = (count + 1) / 2;
+                int row = i / cols, cells = row ? count - cols : cols;
+                int x = 82 + (520 + extra) * (i % cols) / cells, y = 325 + row * 59;
+                icon(k, x + 18, y, 35);
+                wstring text = ms >= 0 ? to_wstring(ms)
+                                       : (ms == -1 ? L"..." : (ms == -3 ? L"待验证" : L"不可达"));
+                int size = ms < 0 ? 21 : (ms >= 1000 ? 24 : 28);
+                int end = x + 44 +
+                          int(label(text, x + 44, y - size * 2 / 3, size,
+                                    ms < 0 ? Color(255, 162, 128) : white));
+                if (ms >= 0 && ms < 1000) {
+                    label(L"ms", end + 3, y - 6, 16, muted);
+                }
+                continue;
+            }
+            int x = 66 + (2 * i + 1) * 260 / count;
             icon(k, x, 333, 37);
             int y = 364;
             if (ms < 0) {
@@ -423,8 +479,8 @@ struct Canvas {
     }
 
     // 下载和上传各自按最近 36 个采样点的峰值缩放。
-    void drawTraffic(const Metrics& m) {
-        box(653, 361, 591, 2, rule);
+    void drawTraffic(const Metrics& m, int extra = 0) {
+        box(653, 361, 591 - extra, 2, rule);
         label(L"累计", 653, 380, 26, muted);
         for (int j = 0; j < 2; j++) {
             int y = 240 + j * 59, x = 653;
@@ -439,10 +495,11 @@ struct Canvas {
             trace.SetLineJoin(LineJoinRound);
             PointF pts[36];
             for (int p = 0; p < 36; p++) {
-                pts[p] = PointF(965 + p * 279.f / 35, float(y + 40 - 36 * m.history[j][p] / peak));
+                pts[p] = PointF(965 + p * (279.f - extra) / 35,
+                                float(y + 40 - 36 * m.history[j][p] / peak));
             }
             g.DrawLines(&trace, pts, 36);
-            int tx = j ? 1050 : 795, ty = 378;
+            int tx = j ? 1050 - extra * 3 / 4 : 795 - extra / 4, ty = 378;
             arrow(tx - 25, 397, j, 10);
             wchar_t total[64];
             swprintf_s(total, L"%.2f", m.prev[j] / 1073741824.);
@@ -453,7 +510,7 @@ struct Canvas {
     }
 
     void compose(const Metrics& m) {
-        bool hw = cfg.show(15),
+        bool hw = cfg.show(15) || cfg.fps,
              region = cfg.show(Display::Region | Display::Clock | Display::Sites);
         bool traffic = cfg.show(Display::Traffic);
         bool columns = cfg.layout == 1;
@@ -486,17 +543,25 @@ struct Canvas {
             if (hw && (region || traffic)) {
                 box(82, 225, 1162, 2, rule);
             }
+            // 多服务时把曲线宽度让给左栏，保持网速和单位字号不变。
+            int count = 0;
+            if (cfg.show(Display::Sites)) {
+                for (int bits = cfg.services; bits; bits >>= 1) {
+                    count += bits & 1;
+                }
+            }
+            int extra = traffic ? (count >= 7 ? 96 : count >= 5 ? 36 : 0) : 0;
             int dy = hw ? 0 : -96;
             if (region && traffic) {
-                box(610, 249 + dy, 2, 163, rule);
+                box(610 + extra, 249 + dy, 2, 163, rule);
             }
             if (region) {
                 move(traffic ? 0 : 330, dy);
-                drawRegion();
+                drawRegion(extra);
             }
             if (traffic) {
-                move(region ? 0 : -285, dy);
-                drawTraffic(m);
+                move(region ? extra : -285, dy);
+                drawTraffic(m, extra);
             }
         }
         g.ResetTransform();
@@ -504,7 +569,7 @@ struct Canvas {
 
     bool draw(Metrics& m, vector<B>& jpg) {
         g.DrawImage(&base, 0, 0, 1920, 462);
-        if (cfg.show(255)) {
+        if (cfg.layout != 2 && (cfg.show(255) || cfg.fps)) {
             compose(m);
         }
 

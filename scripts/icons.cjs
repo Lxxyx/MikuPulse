@@ -1,11 +1,12 @@
-// 只调整留白与底色，四个品牌轮廓来自同一个 SVG Logos 版本。
+// 只调整留白与底色，品牌轮廓来自同一个 SVG Logos 版本。
 const fs = require('node:fs');
 const path = require('node:path');
 const { Resvg } = require('@resvg/resvg-js');
 
 const out = process.argv[2];
 fs.mkdirSync(out, { recursive: true });
-for (const brand of ['google', 'youtube', 'github', 'openai']) {
+for (const brand of ['google', 'youtube', 'github', 'openai', 'claude', 'gemini',
+                     'cloudflare', 'microsoft', 'x', 'telegram', 'discord']) {
     const source = fs.readFileSync(path.join(__dirname, '../assets/icons', brand + '.svg'), 'utf8');
     const svg = source.slice(source.indexOf('<svg'))
         .replace(/width="[^"]+"/, 'width="192" x="32"')

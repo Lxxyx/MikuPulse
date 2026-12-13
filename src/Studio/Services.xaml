@@ -1,0 +1,33 @@
+<Window x:Class="Dalan.Services" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Width="562" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True"
+    ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+    Title="选择检测服务" Background="Transparent" Foreground="{DynamicResource Text}" FontSize="14"
+    FontFamily="Segoe UI Variable Text, Microsoft YaHei UI">
+    <Border Margin="20" Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource BorderLine}"
+        CornerRadius="12" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="19" ShadowDepth="5" Opacity=".25"/>
+        </Border.Effect>
+        <StackPanel>
+            <StackPanel Margin="24,22,24,18">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" x:Name="Count" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                    <TextBlock Text="选择检测服务" FontSize="21" FontWeight="SemiBold"/>
+                </DockPanel>
+                <TextBlock Margin="0,9,0,15" Foreground="{DynamicResource Subtle}" TextWrapping="Wrap"
+                    Text="每分钟检测一次。最多选 8 个，超过 4 个自动换成两行。"/>
+                <UniformGrid Columns="2" x:Name="Options" Margin="-10,0"/>
+                <TextBlock Margin="0,15,0,0" FontSize="13" Foreground="{DynamicResource Subtle}" TextWrapping="Wrap"
+                    Text="仅检测公开页面，遇到验证时显示「待验证」。关闭服务延迟区块并应用后，停止探测。"/>
+            </StackPanel>
+            <Border Background="{DynamicResource Canvas}" CornerRadius="0,0,12,12" Padding="24,16">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="Accept" Style="{StaticResource Primary}" Width="100" IsDefault="True" Content="确定" Click="Submit"/>
+                    <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Width="100" Margin="0,0,10,0"/>
+                    <Button HorizontalAlignment="Left" Background="Transparent" BorderBrush="Transparent" Content="恢复四项" Click="Reset"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

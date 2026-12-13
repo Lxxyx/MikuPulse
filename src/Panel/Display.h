@@ -6,6 +6,8 @@
 struct Display {
     int layout = 0, mask = 255, crop = 50, shade = 74, right = 0, accent = 0;
     int zoom = 100;
+    // 低 11 位按服务排列。旧版预设继续使用前四项、每秒刷新。
+    int services = 15, interval = 1, seconds = 0, fps = 0;
     string image = "default", revision = "default";
 
     enum Block {
@@ -28,14 +30,17 @@ struct Display {
         if (!(in >> layout >> mask >> crop >> shade >> right >> accent >> image >> revision)) {
             return false;
         }
-        // 最后两列是预设 ID 和缩放百分比，旧配置没有缩放列。
+        // 这两列是预设 ID 和缩放百分比，旧配置没有缩放列。
         string id;
         if (!(in >> id >> zoom)) {
             zoom = 100;
         }
-        return zoom >= 70 && zoom <= 145 && layout >= 0 && layout <= 2 && mask >= 0 &&
-               mask <= 255 && crop >= 0 && crop <= 100 && shade >= 0 && shade <= 100 &&
-               (right == 0 || right == 1) && accent >= 0 && accent < 5 &&
+        in >> services >> interval >> seconds >> fps;
+        return services > 0 && services < 2048 &&
+               (interval == 1 || interval == 3 || interval == 5) && zoom >= 70 && zoom <= 145 &&
+               layout >= 0 && layout <= 2 && mask >= 0 && mask <= 255 && crop >= 0 && crop <= 100 &&
+               shade >= 0 && shade <= 100 && (right == 0 || right == 1) && accent >= 0 &&
+               accent < 5 &&
                (image == "default" ||
                 (image.size() == 32 &&
                  image.find_first_not_of("0123456789abcdef") == string::npos));

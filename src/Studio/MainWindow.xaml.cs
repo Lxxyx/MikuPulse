@@ -54,7 +54,7 @@ public partial class MainWindow : Window
                 items.Add(new Preset { Name = "初音 · 横排" });
                 items.Add(new Preset { Name = "暮山 · 双列", Layout = 1, Accent = 3, Image = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Scale = 100, Crop = 50 });
                 items.Add(new Preset { Name = "星轨 · 纯壁纸", Layout = 2, Accent = 2, Image = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Scale = 100, Crop = 50 });
-                items.Add(new Preset { Name = "碧海 · 横排", Image="cccccccccccccccccccccccccccccccc", Accent=1, Scale=100 });
+                items.Add(new Preset { Name = "碧海 · 横排", Image = "cccccccccccccccccccccccccccccccc", Accent = 1, Scale = 100 });
                 Store();
             }
             Preset.ActiveId = items[0].Id;
@@ -65,7 +65,7 @@ public partial class MainWindow : Window
                 if (fields.Length >= 9)
                 {
                     revision = fields[7];
-                    Preset.ActiveLine = line;
+                    Preset.ActiveLine = fields.Length == 10 ? line + " 15 1 0 0" : line;
                     Preset.ActiveId = fields[8];
                 }
             }
@@ -170,7 +170,10 @@ public partial class MainWindow : Window
         (p.Side == 0 ? LeftSide : RightSide).IsChecked = true;
         ScaleSlider.Value = p.Scale;
         Crop.Value = p.Crop;
-        Shade.Value = p.Shade;
+        Shade.Value = 100 - p.Shade;
+        ShowSeconds.IsChecked = p.Seconds;
+        ShowFps.IsChecked = p.Fps;
+        (p.Interval == 5 ? EveryFive : p.Interval == 3 ? EveryThree : EveryOne).IsChecked = true;
         for (int i = 0; i < blocks.Count; i++)
             blocks[i].IsChecked = (p.Mask & (1 << i)) != 0;
 
@@ -193,10 +196,22 @@ public partial class MainWindow : Window
             Accent = colors.FindIndex(b => b.IsChecked == true),
             Scale = (int)ScaleSlider.Value,
             Crop = (int)Crop.Value,
-            Shade = (int)Shade.Value,
+            Shade = 100 - (int)Shade.Value,
+            Seconds = ShowSeconds.IsChecked == true,
+            Fps = ShowFps.IsChecked == true,
+            Interval = EveryFive.IsChecked == true ? 5 : EveryThree.IsChecked == true ? 3 : 1,
             Side = RightSide.IsChecked == true ? 1 : 0,
             Mask = mask
         };
+        Schedule();
+    }
+
+    void ChooseServices(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Services(this, edit.Services);
+        if (dialog.ShowDialog() != true) return;
+        blocks[6].IsChecked = true;
+        edit = edit with { Services = dialog.Mask, Mask = edit.Mask | 64 };
         Schedule();
     }
 
@@ -206,7 +221,11 @@ public partial class MainWindow : Window
         UndoButton.IsEnabled = SaveButton.IsEnabled = edit != saved;
         ScaleValue.Text = $"{edit.Scale}%";
         CropValue.Text = $"{edit.Crop}%";
-        ShadeValue.Text = $"{edit.Shade}%";
+        ShadeValue.Text = $"{100 - edit.Shade}%";
+        ServiceButton.Content = $"检测服务 · {System.Numerics.BitOperations.PopCount((uint)edit.Services)}  ›";
+        ServiceButton.IsEnabled = edit.Layout != 2;
+        ShowSeconds.IsEnabled = blocks[5].IsChecked == true;
+        ShowSeconds.Opacity = ShowSeconds.IsEnabled ? 1 : .4;
         foreach (var group in new[] { StyleGroup, ShadeGroup, BlockGroup })
         {
             group.IsEnabled = edit.Layout != 2;

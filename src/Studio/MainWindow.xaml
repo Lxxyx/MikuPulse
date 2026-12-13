@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Dalan.MainWindow" Title="大岚小屏 · Dalan Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Dalan.MainWindow" Title="大岚小屏 · Dalan Studio" Icon="Panel.ico"
     Width="1190" Height="805" MinWidth="850" MinHeight="580" WindowStartupLocation="CenterScreen"
     FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource Text}" Background="{DynamicResource Canvas}"
     TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
@@ -21,10 +21,7 @@
                 <DockPanel Margin="14,23,14,20">
                     <StackPanel DockPanel.Dock="Top">
                         <StackPanel Orientation="Horizontal" Margin="7,0,0,33">
-                            <Border Width="35" Height="35" Background="{DynamicResource Accent}" CornerRadius="9">
-                                <Path Data="M1,11 L6,11 9,4 13,18 16,11 22,11" Stroke="{DynamicResource OnAccent}" StrokeThickness="2.2"
-                                    StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                            <Image Source="AppIcon.png" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/>
                             <TextBlock Text="Dalan Studio" FontWeight="SemiBold" FontSize="20"
                                 VerticalAlignment="Center" Margin="10,0,0,0" />
                         </StackPanel>
@@ -37,6 +34,15 @@
                         </DockPanel>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="6,14,6,0">
+                        <TextBlock Text="画面刷新" Margin="0,0,0,7" />
+                        <UniformGrid Columns="3" Margin="-2,0,-2,17">
+                            <RadioButton x:Name="EveryOne" Style="{StaticResource Choice}" GroupName="rate"
+                                FontSize="12" Content="1 秒" Click="Changed"/>
+                            <RadioButton x:Name="EveryThree" Style="{StaticResource Choice}" GroupName="rate"
+                                FontSize="12" Content="3 秒" Click="Changed"/>
+                            <RadioButton x:Name="EveryFive" Style="{StaticResource Choice}" GroupName="rate"
+                                FontSize="12" Content="5 秒" Click="Changed"/>
+                        </UniformGrid>
                         <TextBlock Text="界面主题" Margin="0,0,0,7" />
                         <UniformGrid Columns="3" Margin="-2,0,-2,17">
                             <RadioButton x:Name="Follow" Style="{StaticResource Choice}" GroupName="mode"
@@ -191,7 +197,7 @@
                                 <DockPanel Margin="0,4,0,0">
                                     <TextBlock x:Name="ShadeValue" Style="{StaticResource Hint}"
                                         DockPanel.Dock="Right" />
-                                    <TextBlock Text="背景压暗" />
+                                    <TextBlock Text="文字区背景透明度" />
                                 </DockPanel>
                                 <Slider x:Name="Shade" />
                             </StackPanel>
@@ -220,17 +226,26 @@
                     </Border>
                     <Border Grid.Column="4" Style="{StaticResource Card}">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="" />
-                                <TextBlock Style="{StaticResource Section}" Text="显示区块" />
-                            </StackPanel>
-
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="ServiceButton" Click="ChooseServices"
+                                    MinHeight="28" Padding="8,4" FontSize="12"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE713;"/>
+                                    <TextBlock Style="{StaticResource Section}" Text="显示区块"/>
+                                </StackPanel>
+                            </DockPanel>
                             <StackPanel x:Name="BlockGroup">
-                                <TextBlock Style="{StaticResource Hint}" Text="硬件监控" Margin="0,18,0,4" />
-                                <UniformGrid x:Name="Hardware" Columns="2" Height="78" Margin="-9,0" />
-                                <Separator Background="{DynamicResource BorderLine}" Margin="0,10,0,9" />
-                                <TextBlock Style="{StaticResource Hint}" Text="网络与时间" Margin="0,0,0,4" />
-                                <UniformGrid x:Name="Network" Columns="2" Height="78" Margin="-9,0" />
+                                <TextBlock Style="{StaticResource Hint}" Text="硬件监控" Margin="0,10,0,1" />
+                                <UniformGrid x:Name="Hardware" Columns="2" Height="68" Margin="-9,0" />
+                                <Separator Background="{DynamicResource BorderLine}" Margin="0,5,0,5" />
+                                <TextBlock Style="{StaticResource Hint}" Text="网络与时间" Margin="0,0,0,1" />
+                                <UniformGrid x:Name="Network" Columns="2" Height="68" Margin="-9,0" />
+                                <Separator Background="{DynamicResource BorderLine}" Margin="0,5,0,7" />
+                                <UniformGrid Columns="2" Margin="-9,0">
+                                    <CheckBox x:Name="ShowFps" Content="FPS" Click="Changed" Margin="9,0" FontSize="13"
+                                        ToolTip="前台应用的 DXGI 提交帧率，启用后将请求管理员权限"/>
+                                    <CheckBox x:Name="ShowSeconds" Content="显示秒" Click="Changed" Margin="9,0" FontSize="13"/>
+                                </UniformGrid>
                             </StackPanel>
                         </StackPanel>
                     </Border>

@@ -8,6 +8,8 @@
     <AssemblyName>DalanStudio</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Panel.ico" />
+    <Resource Include="../../assets/AppIcon.png" Link="AppIcon.png" />
     <EmbeddedResource Include="../../build/Panel.zip" LogicalName="Panel.zip" />
   </ItemGroup>
 </Project>
