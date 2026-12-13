@@ -184,7 +184,8 @@ struct Canvas {
         }
         int w = bg.GetWidth(), h = bg.GetHeight();
         // 先计算原图适配比例，再按预设缩放。缩小时让主体靠近数据的另一侧。
-        double fit = cfg.image == "default" ? min(1920. / w, 462. / h) : max(1920. / w, 462. / h);
+        double fit = (cfg.image == "default" || cfg.image == "chibi") ? min(1920. / w, 462. / h)
+                                                                      : max(1920. / w, 462. / h);
         double scale = fit * cfg.zoom / 100.;
         int dw = int(round(w * scale)), dh = int(round(h * scale));
         int dx = dw < 1920 ? (cfg.right ? 0 : 1920 - dw)
