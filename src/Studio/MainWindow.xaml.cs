@@ -1,0 +1,414 @@
+using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Shape = System.Windows.Shapes;
+
+namespace Dalan;
+
+public partial class MainWindow : Window
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Catalog = "presets.json";
+    readonly List<Preset> items = new();
+    readonly List<RadioButton> layouts = new(), colors = new();
+    readonly List<CheckBox> blocks = new();
+    readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(125) };
+    readonly DispatcherTimer monitor = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    Preset saved = new();
+    Preset edit = new();
+    bool loading, rendering;
+    string revision = "default";
+    static string Engine => Path.GetFullPath("Panel.exe");
+
+    public MainWindow()
+    {
+        Theme.Read();
+        InitializeComponent();
+        (Theme.Mode == 2 ? Night : Theme.Mode == 1 ? Day : Follow).IsChecked = true;
+        Theme.Attach(this);
+        SystemEvents.UserPreferenceChanged += SystemThemeChanged;
+        Closed += (_, _) => SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width * .96);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height * .96);
+        BuildChoices();
+        refresh.Tick += async (_, _) => await Render();
+        monitor.Tick += (_, _) => UpdateStatus();
+        Startup.IsChecked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("DalanPanel") != null;
+        Loaded += (_, _) => Safe(() =>
+        {
+            if (File.Exists(Catalog))
+                items.AddRange(JsonSerializer.Deserialize<List<Preset>>(File.ReadAllText(Catalog))!);
+            if (items.Count == 0)
+            {
+                items.Add(new Preset { Name = "初音 · 横排" });
+                items.Add(new Preset { Name = "暮山 · 双列", Layout = 1, Accent = 3, Image = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Scale = 100, Crop = 50 });
+                items.Add(new Preset { Name = "星轨 · 纯壁纸", Layout = 2, Accent = 2, Image = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Scale = 100, Crop = 50 });
+                items.Add(new Preset { Name = "碧海 · 横排", Image="cccccccccccccccccccccccccccccccc", Accent=1, Scale=100 });
+                Store();
+            }
+            Preset.ActiveId = items[0].Id;
+            if (File.Exists("active.txt"))
+            {
+                var line = File.ReadAllText("active.txt").Trim();
+                string[] fields = line.Split(' ');
+                if (fields.Length >= 9)
+                {
+                    revision = fields[7];
+                    Preset.ActiveLine = line;
+                    Preset.ActiveId = fields[8];
+                }
+            }
+            Switch(items.FirstOrDefault(p => p.Current) ?? items[0]);
+            UpdateStatus();
+            monitor.Start();
+        });
+        Closing += (_, e) => e.Cancel = !Discard();
+    }
+
+    void SystemThemeChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Theme.Mode == 0) RefreshTheme();
+        });
+    }
+
+    void ThemeClick(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        Theme.Mode = sender == Night ? 2 : sender == Day ? 1 : 0;
+        Preset.Write("appearance.txt", Theme.Mode.ToString());
+        RefreshTheme();
+    });
+
+    void RefreshTheme()
+    {
+        Theme.Apply();
+        Theme.Title(this);
+        Presets.Items.Refresh();
+    }
+
+    void Safe(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { new Prompt(this, "未完成操作", error.Message).ShowModal(); }
+    }
+
+    // 版式缩略图与开关在这里集中定义。开关序号与 C++ 的 Block 位标记一一对应。
+    void BuildChoices()
+    {
+        string[] paths = {
+            "M0,0h8v9h-8z M11,0h8v9h-8z M22,0h8v9h-8z M33,0h8v9h-8z M0,12h19v10h-19z M22,12h19v10h-19z",
+            "M0,0h9v10h-9z M12,0h9v10h-9z M0,13h9v9h-9z M12,13h9v9h-9z M24,0h17v22h-17z",
+            "M0,0h41v22h-41z M3,3v14l10,-9 7,6 5,-4 13,9v-16z"
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            var stack = new StackPanel();
+            var diagram = new Shape.Path { Data = Geometry.Parse(paths[i]), HorizontalAlignment = HorizontalAlignment.Center };
+            diagram.SetResourceReference(Shape.Shape.FillProperty, "LayoutIcon");
+            stack.Children.Add(diagram);
+            stack.Children.Add(new TextBlock { Text = Preset.LayoutNames[i], FontSize = 12, Margin = new Thickness(0, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+            AddChoice(Layouts, layouts, stack, "layout", Preset.LayoutNames[i]);
+        }
+        string[] tones = { "#6EFFDA", "#6EC6FF", "#C5A8FF", "#FFC064", "#F9FBFF" };
+        string[] titles = { "薄荷绿", "天空蓝", "淡紫", "琥珀", "白色" };
+        for (int i = 0; i < tones.Length; i++)
+        {
+            var dot = new Shape.Ellipse { Width = 21, Height = 21, Stroke = new SolidColorBrush(Color.FromArgb(60, 60, 80, 100)), Fill = (Brush)new BrushConverter().ConvertFromString(tones[i])! };
+            AddChoice(Palette, colors, dot, "color", titles[i]);
+        }
+        foreach (var title in new[] { "CPU", "GPU", "显存", "内存", "出口地区", "时钟", "服务延迟", "网速流量" })
+        {
+            var toggle = new CheckBox { Content = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 9, 0), FontSize = 13 };
+            (blocks.Count < 4 ? Hardware : Network).Children.Add(toggle);
+            blocks.Add(toggle);
+            toggle.Click += Changed;
+        }
+        LeftSide.Click += Changed;
+        RightSide.Click += Changed;
+        ScaleSlider.ValueChanged += Changed;
+        Crop.ValueChanged += Changed;
+        Shade.ValueChanged += Changed;
+    }
+
+    void AddChoice(Panel panel, List<RadioButton> group, object content, string name, string tip)
+    {
+        var button = new RadioButton { GroupName = name, Style = (Style)FindResource("Choice"), Content = content, ToolTip = tip };
+        panel.Children.Add(button);
+        group.Add(button);
+        button.Checked += Changed;
+    }
+
+    void Switch(Preset choice)
+    {
+        loading = true;
+        Presets.ItemsSource = null;
+        Presets.ItemsSource = items;
+        Presets.SelectedItem = choice;
+        Presets.ScrollIntoView(choice);
+        saved = choice;
+        LoadEditor(choice);
+    }
+
+    void LoadEditor(Preset p)
+    {
+        loading = true;
+        edit = p;
+        layouts[p.Layout].IsChecked = true;
+        colors[p.Accent].IsChecked = true;
+        (p.Side == 0 ? LeftSide : RightSide).IsChecked = true;
+        ScaleSlider.Value = p.Scale;
+        Crop.Value = p.Crop;
+        Shade.Value = p.Shade;
+        for (int i = 0; i < blocks.Count; i++)
+            blocks[i].IsChecked = (p.Mask & (1 << i)) != 0;
+
+        var image = Preset.Load(p.PathName, 650);
+        Wallpaper.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+        CropLabel.Text = image.PixelWidth * 462 > image.PixelHeight * 1920 ? "水平位置" : "垂直位置";
+        loading = false;
+        Schedule();
+    }
+
+    void Changed(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        int mask = 0;
+        for (int i = 0; i < blocks.Count; i++)
+            if (blocks[i].IsChecked == true) mask |= 1 << i;
+        edit = edit with
+        {
+            Layout = layouts.FindIndex(b => b.IsChecked == true),
+            Accent = colors.FindIndex(b => b.IsChecked == true),
+            Scale = (int)ScaleSlider.Value,
+            Crop = (int)Crop.Value,
+            Shade = (int)Shade.Value,
+            Side = RightSide.IsChecked == true ? 1 : 0,
+            Mask = mask
+        };
+        Schedule();
+    }
+
+    void Schedule()
+    {
+        Heading.Text = edit.Name + (edit == saved ? "" : "  ·  未保存");
+        UndoButton.IsEnabled = SaveButton.IsEnabled = edit != saved;
+        ScaleValue.Text = $"{edit.Scale}%";
+        CropValue.Text = $"{edit.Crop}%";
+        ShadeValue.Text = $"{edit.Shade}%";
+        foreach (var group in new[] { StyleGroup, ShadeGroup, BlockGroup })
+        {
+            group.IsEnabled = edit.Layout != 2;
+            group.Opacity = group.IsEnabled ? 1 : .42;
+        }
+        refresh.Stop();
+        refresh.Start();
+    }
+
+    // 快速拖动时合并预览请求，等待上一张完成后再渲染最后一次调整。
+    async Task Render()
+    {
+        if (rendering) return;
+        refresh.Stop();
+        rendering = true;
+        var snapshot = edit;
+        try
+        {
+            Preset.Write("draft.txt", snapshot.Encode("draft"));
+            using var job = Process.Start(new ProcessStartInfo(Engine, "/draft") { UseShellExecute = false, CreateNoWindow = true })!;
+            await job.WaitForExitAsync();
+            if (snapshot != edit) return;
+            if (job.ExitCode != 0) throw new IOException("无法生成预览，请检查壁纸文件。");
+            Preview.Background = Preset.Picture("draft.jpg", 0, Stretch.Fill);
+            ApplyButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            ApplyButton.IsEnabled = false;
+            new Prompt(this, "预览失败", ex.Message).ShowModal();
+        }
+        finally { rendering = false; }
+    }
+
+    void Zoom(object sender, RoutedEventArgs e)
+    {
+        if (Preview.Background is not ImageBrush brush) return;
+        double width = Math.Min(1920, SystemParameters.WorkArea.Width * .93);
+        var zoom = new Window
+        {
+            Owner = this,
+            Title = "小屏预览 · 示例数据",
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = width,
+            Height = width * 462 / 1920 + 46,
+            Background = Brushes.Black,
+            Content = new Image { Source = brush.ImageSource, Stretch = Stretch.Uniform }
+        };
+        Theme.Attach(zoom);
+        zoom.ShowDialog();
+    }
+
+    void BrowseImage(object sender, System.Windows.Input.MouseButtonEventArgs e) => Browse(sender, e);
+    void Browse(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "壁纸图片|*.png;*.jpg;*.jpeg;*.bmp", Title = "导入壁纸" };
+        if (dialog.ShowDialog(this) == true) Import(dialog.FileName);
+    }
+    void DropFile(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) Import(files[0]);
+    }
+
+    // 解码后另存纯像素副本。预设里只记录本地随机编号，不保存源路径或照片元数据。
+    void Import(string path) => Safe(() =>
+    {
+        Directory.CreateDirectory("Wallpapers");
+        var source = Preset.Load(path);
+        var pixels = new WriteableBitmap(source);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(pixels));
+        string id = Guid.NewGuid().ToString("N");
+        using (var output = File.Create($"Wallpapers/{id}.png")) encoder.Save(output);
+        LoadEditor(edit with { Image = id, Scale = 100, Crop = 50 });
+    });
+
+    void DefaultImage(object sender, RoutedEventArgs e) => LoadEditor(edit with { Image = "default", Crop = 50, Scale = 100 });
+    void Undo(object sender, RoutedEventArgs e) => LoadEditor(saved);
+    void Reset(object sender, RoutedEventArgs e) => LoadEditor(new Preset { Id = edit.Id, Name = edit.Name });
+
+    bool Discard() => edit == saved || new Prompt(this, "放弃未保存的修改？",
+        "上次保存的预设和正在显示的画面都会保留。", "放弃修改").ShowModal();
+
+    void SelectPreset(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || Presets.SelectedItem is not Preset p) return;
+        if (Discard()) Switch(p);
+        else { loading = true; Presets.SelectedItem = saved; loading = false; }
+    }
+
+    // 单击预览，双击已保存的项目可以直接切换实屏。
+    void QuickApply(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && sender is FrameworkElement row && row.DataContext is Preset p &&
+            p.Id == saved.Id && edit == saved)
+        {
+            e.Handled = true;
+            Apply(sender, e);
+        }
+    }
+
+    void Store() => Preset.Write(Catalog, JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+
+    string? AskName(string title, string initial, string? except = null)
+    {
+        var prompt = new Prompt(this, title, "预设名称", "保存", initial,
+            name => name.Length > 0 && !items.Any(p => p.Id != except &&
+                string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)));
+        return prompt.ShowModal() ? prompt.Input.Text.Trim() : null;
+    }
+
+    void Add(Preset p)
+    {
+        items.Add(p);
+        Store();
+        Switch(p);
+    }
+
+    void NewPreset(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        if (Discard() && AskName("新建预设", "新预设") is string name) Add(new Preset { Name = name });
+    });
+    void Duplicate(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        if (AskName("另存为", edit.Name + " 副本") is string name)
+            Add(edit with { Name = name, Id = Guid.NewGuid().ToString("N") });
+    });
+    void Rename(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        if (AskName("重命名", edit.Name, edit.Id) is not string name) return;
+        var pending = edit with { Name = name };
+        items[items.IndexOf(saved)] = saved with { Name = name };
+        Store();
+        Switch(items.First(p => p.Id == pending.Id));
+        LoadEditor(pending);
+    });
+    void Delete(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        if (saved.Current || items.Count == 1)
+        {
+            new Prompt(this, "正在使用此预设", "请先应用另一套预设，再删除这套预设。").ShowModal();
+            return;
+        }
+        if (!new Prompt(this, $"删除「{saved.Name}」？", "将删除这套预设和未保存的修改，原始图片会保留。", "删除").ShowModal())
+            return;
+        items.Remove(saved);
+        Store();
+        Switch(items.FirstOrDefault(p => p.Current) ?? items[0]);
+    });
+
+    void Commit()
+    {
+        items[items.IndexOf(saved)] = edit;
+        Store();
+        Switch(edit);
+    }
+    void Save(object sender, RoutedEventArgs e) => Safe(Commit);
+    void Apply(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        Commit();
+        revision = Guid.NewGuid().ToString("N");
+        Preset.Write("active.txt", edit.Encode(revision));
+        Preset.ActiveId = edit.Id;
+        Preset.ActiveLine = edit.Encode(revision);
+        Switch(edit);
+        using var engine = FindEngine();
+        if (engine == null) Process.Start(Engine);
+        UpdateStatus();
+    });
+
+    // 开机启动始终指向已安装的后台程序，不让设置窗口随系统弹出。
+    void SetStartup(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (Startup.IsChecked == true) key.SetValue("DalanPanel", "\"" + Engine + "\"");
+        else key.DeleteValue("DalanPanel", false);
+        Startup.IsChecked = key.GetValue("DalanPanel") != null;
+    });
+
+    static Process? FindEngine() => Process.GetProcessesByName("Panel").FirstOrDefault(p =>
+    {
+        try { return string.Equals(p.MainModule?.FileName, Engine, StringComparison.OrdinalIgnoreCase) && !p.HasExited; }
+        catch { return false; }
+    });
+
+    void Reconnect(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        using var engine = FindEngine();
+        if (engine != null) { engine.Kill(); engine.WaitForExit(); }
+        Process.Start(Engine);
+        UpdateStatus();
+    });
+
+    void UpdateStatus()
+    {
+        using var engine = FindEngine();
+        string applied = "";
+        try { applied = File.ReadAllText("applied.txt"); } catch (IOException) { }
+        bool online = engine != null && applied == $"{engine.Id} {revision}";
+        Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
+        Status.Text = online ? "已连接  ·  " + (items.FirstOrDefault(p => p.Current)?.Name ?? "大岚小屏") :
+            engine == null ? "后台未运行，点击右侧重新连接" : "正在连接或同步画面…";
+        Status.ToolTip = Status.Text;
+    }
+}

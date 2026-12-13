@@ -1,0 +1,543 @@
+#include <objidl.h>
+#include <gdiplus.h>
+#include <iphlpapi.h>
+#include <cmath>
+#include <pdh.h>
+#pragma comment(lib, "pdh.lib")
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ole32.lib")
+using namespace Gdiplus;
+
+// 四项占用率依次是 CPU、GPU、显存和内存，-1 表示暂无数据。网络下标 0 为下载，1 为上传。
+struct Metrics {
+    int value[4] = {-1, -1, -1, -1};
+    double speed[2] = {}, history[2][36] = {};
+    ULONGLONG time = 0, prev[2] = {}, total = 0, idle = 0;
+
+    // 以下结构体与 NVIDIA NVML 接口约定一致，字段顺序和类型影响驱动返回值的读取。
+    using U = unsigned;
+
+    struct Usage {
+        U gpu, mem;
+    };
+
+    struct Memory {
+        U version;
+        ULONGLONG total, reserved, free, used;
+    };
+
+    void* gpu = nullptr;
+    HMODULE nv = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+    template <class T> T api(const char* name) {
+        return nv ? (T)GetProcAddress(nv, name) : nullptr;
+    }
+
+    PDH_HQUERY query = nullptr;
+    PDH_HCOUNTER freq = nullptr, perf = nullptr;
+    double cpuGHz = 0, usedGB = 0, freeGB = 0, ramGB = 0;
+    U gpuMHz = 0;
+
+    // 初始化 Windows 性能计数器，选择第一张 NVIDIA 显卡。
+    Metrics() {
+        if (!PdhOpenQueryW(nullptr, 0, &query)) {
+            PdhAddEnglishCounterW(query, LR"(\Processor Information(_Total)\Processor Frequency)",
+                                  0, &freq);
+            PdhAddEnglishCounterW(
+                query, LR"(\Processor Information(_Total)\% Processor Performance)", 0, &perf);
+            PdhCollectQueryData(query);
+        }
+        auto init = api<int (*)()>("nvmlInit_v2");
+        auto get = api<int (*)(U, void**)>("nvmlDeviceGetHandleByIndex_v2");
+        if (init && get && !init()) {
+            get(0, &gpu);
+        }
+    }
+
+    ~Metrics() {
+        if (query) {
+            PdhCloseQuery(query);
+        }
+        auto end = api<int (*)()>("nvmlShutdown");
+        if (end && gpu) {
+            end();
+        }
+        if (nv) {
+            FreeLibrary(nv);
+        }
+    }
+
+    void sample() {
+        // 内核时间包含空闲时间。比较两次采样的增量，计算这段时间内 CPU 有多忙。
+        auto ticks = [](FILETIME t) {
+            return ((ULONGLONG)t.dwHighDateTime << 32) + t.dwLowDateTime;
+        };
+        FILETIME idleTime, kernelTime, userTime;
+        if (GetSystemTimes(&idleTime, &kernelTime, &userTime)) {
+            auto totalTicks = ticks(kernelTime) + ticks(userTime), idleTicks = ticks(idleTime);
+            if (total && totalTicks > total) {
+                value[0] = clamp(
+                    (int)round(100. - 100. * (idleTicks - idle) / (totalTicks - total)), 0, 100);
+            }
+            total = totalTicks;
+            idle = idleTicks;
+        }
+
+        // 物理内存已用量按总量减去可用量计算。
+        MEMORYSTATUSEX ram = {sizeof(ram)};
+        if (GlobalMemoryStatusEx(&ram)) {
+            value[3] = (int)round(100. - 100. * ram.ullAvailPhys / ram.ullTotalPhys);
+        }
+
+        // GPU 核心忙碌率由驱动直接提供，显存占比则用已用容量除以总容量。
+        auto usage = api<int (*)(void*, Usage*)>("nvmlDeviceGetUtilizationRates");
+        auto mem = api<int (*)(void*, Memory*)>("nvmlDeviceGetMemoryInfo_v2");
+        Usage utilization;
+        Memory vram = {sizeof(Memory) | (2u << 24)};
+        value[1] = gpu && usage && !usage(gpu, &utilization) ? (int)utilization.gpu : -1;
+        value[2] = gpu && mem && !mem(gpu, &vram) && vram.total
+                       ? (int)round(100. * vram.used / vram.total)
+                       : -1;
+
+        // 用性能百分比修正基础频率，再从 MHz 换算到 GHz。睿频时百分比允许超过 100。
+        if (query && !PdhCollectQueryData(query)) {
+            PDH_FMT_COUNTERVALUE base = {}, pct = {};
+            if (!PdhGetFormattedCounterValue(freq, PDH_FMT_DOUBLE, nullptr, &base) &&
+                !PdhGetFormattedCounterValue(perf, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, nullptr,
+                                             &pct)) {
+                cpuGHz = base.doubleValue * pct.doubleValue / 100000.;
+            }
+        }
+        auto clock = api<int (*)(void*, int, U*)>("nvmlDeviceGetClockInfo");
+        if (!gpu || !clock || clock(gpu, 0, &gpuMHz)) {
+            gpuMHz = 0;
+        }
+        if (value[2] >= 0) {
+            usedGB = vram.used / 1073741824.;
+            freeGB = vram.free / 1073741824.;
+        }
+        ramGB = (ram.ullTotalPhys - ram.ullAvailPhys) / 1073741824.;
+
+        // 只汇总在线物理网卡，避免把虚拟网卡上的同一份流量再算一次。
+        MIB_IF_TABLE2* table = nullptr;
+        if (!GetIfTable2(&table)) {
+            ULONGLONG bytes[2] = {}, now = GetTickCount64();
+            for (U j = 0; j < table->NumEntries; j++) {
+                auto& r = table->Table[j];
+                if (r.OperStatus != IfOperStatusUp ||
+                    !r.InterfaceAndOperStatusFlags.HardwareInterface) {
+                    continue;
+                }
+                bytes[0] += r.InOctets;
+                bytes[1] += r.OutOctets;
+            }
+            FreeMibTable(table);
+            for (int j = 0; j < 2; j++) {
+                // prev 保存累计字节数。两次读数之差除以实际间隔得到每秒字节数，最近 36 个点用于绘图。
+                speed[j] = time && now > time && bytes[j] >= prev[j]
+                               ? (bytes[j] - prev[j]) * 1000. / (now - time)
+                               : 0;
+                prev[j] = bytes[j];
+                memmove(history[j], history[j] + 1, 35 * sizeof(double));
+                history[j][35] = speed[j];
+            }
+            time = now;
+        }
+    }
+};
+
+#include "Network.h"
+#include "Display.h"
+
+// 画布尺寸为 1920 × 462。base 缓存静态背景，img 每秒叠加一遍最新数据。
+struct Canvas {
+    Network net;
+    Display cfg;
+    unique_ptr<Bitmap> icons[4];
+    Bitmap base{1920, 462, PixelFormat24bppRGB}, img{1920, 462, PixelFormat24bppRGB};
+    Graphics g{&img};
+    Color mint{110, 255, 218}, white{243, 255, 255}, pink{255, 79, 140}, soft{177, 209, 216},
+        line{33, 66, 74};
+
+    const wchar_t* displayFont = L"Sarasa Gothic SC";
+
+    Canvas() {
+        FontFamily preferred(displayFont);
+        if (!preferred.IsAvailable()) {
+            displayFont = L"Microsoft YaHei UI";
+        }
+        const wchar_t* files[] = {L"icons\\google.png", L"icons\\youtube.png", L"icons\\github.png",
+                                  L"icons\\chatgpt.png"};
+        for (int i = 0; i < 4; i++) {
+            icons[i] = make_unique<Bitmap>(files[i]);
+        }
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+    }
+
+    // 默认图片完整显示，导入的图片按比例铺满。按原图比例选择裁掉上下或左右，crop 决定保留哪一部分。
+    bool background() {
+        Bitmap bg(cfg.wallpaper().c_str());
+        if (bg.GetLastStatus() != Ok) {
+            return false;
+        }
+        int w = bg.GetWidth(), h = bg.GetHeight();
+        // 先计算原图适配比例，再按预设缩放。缩小时让主体靠近数据的另一侧。
+        double fit = cfg.image == "default" ? min(1920. / w, 462. / h) : max(1920. / w, 462. / h);
+        double scale = fit * cfg.zoom / 100.;
+        int dw = int(round(w * scale)), dh = int(round(h * scale));
+        int dx = dw < 1920 ? (cfg.right ? 0 : 1920 - dw)
+                           : (1920 - dw) * (w * 462. > h * 1920. ? cfg.crop : 50) / 100;
+        int dy = (462 - dh) * (w * 462. > h * 1920. ? 50 : cfg.crop) / 100;
+        Graphics gb(&base);
+        gb.Clear(Color(0, 0, 0));
+        gb.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        if (gb.DrawImage(&bg, Rect(dx, dy, dw, dh), 0, 0, w, h, UnitPixel) != Ok) {
+            return false;
+        }
+        if (dw < 1920) {
+            int edge = cfg.right ? dw - 120 : dx;
+            Color black(255, 0, 0, 0), clear(0, 0, 0, 0);
+            LinearGradientBrush blend(Point(edge - 1, 0), Point(edge + 121, 0),
+                                      cfg.right ? clear : black, cfg.right ? black : clear);
+            gb.FillRectangle(&blend, edge, 0, 120, 462);
+        }
+
+        const Color colors[] = {Color(110, 255, 218), Color(110, 198, 255), Color(197, 168, 255),
+                                Color(255, 192, 100), Color(249, 251, 255)};
+        mint = colors[cfg.accent];
+        if (!cfg.show(255) || !cfg.shade) {
+            return true;
+        }
+
+        // 深色蒙版跟随内容位置，纯壁纸时保留原图亮度。
+        Color shade(cfg.shade * 255 / 100, 0, 6, 11);
+        SolidBrush veil(shade);
+        if (cfg.right) {
+            gb.TranslateTransform(1920, 0);
+            gb.ScaleTransform(-1, 1);
+        }
+        gb.FillRectangle(&veil, 0, 0, 1190, 462);
+        LinearGradientBrush fade(Point(1188, 0), Point(1432, 0), shade, Color(0, 0, 9, 14));
+        gb.FillRectangle(&fade, 1190, 0, 240, 462);
+        return true;
+    }
+
+    void box(int x, int y, int w, int h, Color c) {
+        SolidBrush brush(c);
+        g.FillRectangle(&brush, x, y, w, h);
+    }
+
+    // 先判断保留一位小数后是否达到 1024，避免显示 1024.0 MB/s。
+    static wstring formatRate(double bytes, int& unit) {
+        double v = bytes / 1024.;
+        unit = 0;
+        while (round(v * 10) >= 10240 && unit < 2) {
+            v /= 1024;
+            unit++;
+        }
+        wchar_t num[24];
+        swprintf_s(num, L"%.1f", round(v * 10) / 10.);
+        return num;
+    }
+
+    // 返回实际文字宽度，让百分号和单位随数字长度移动。
+    float label(wstring s, int x, int y, int size, Color c) {
+        Font f(displayFont, (REAL)size, FontStyleBold, UnitPixel);
+        SolidBrush brush(c);
+        RectF bounds;
+        PointF pos((REAL)x, (REAL)y);
+        g.DrawString(s.c_str(), -1, &f, pos, StringFormat::GenericTypographic(), &brush);
+        g.MeasureString(s.c_str(), -1, &f, pos, StringFormat::GenericTypographic(), &bounds);
+        return bounds.Width;
+    }
+
+    Color muted{163, 190, 197}, rule{59, 94, 101}, track{53, 78, 85};
+
+    void icon(int k, int x, int y, int size = 34) {
+        int r = size / 2;
+        // 构建时已统一生成 256 像素的圆底图标。这里按同一尺寸高质量缩小。
+        auto mode = g.GetInterpolationMode();
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(icons[k].get(), x - r, y - r, size, size);
+        g.SetInterpolationMode(mode);
+        if (k == 3 && net.result[4].ms >= 0) {
+            SolidBrush br(mint);
+            g.FillEllipse(&br, x + r - 3, y - r - 2, 9, 9);
+        }
+    }
+
+    void arrow(int x, int y, int j, int r) {
+        Pen p(j ? pink : mint, 4);
+        int d = j ? -1 : 1;
+        g.DrawLine(&p, x, y - d * r, x, y + d * r);
+        g.DrawLine(&p, x - r, y, x, y + d * r);
+        g.DrawLine(&p, x + r, y, x, y + d * r);
+    }
+
+    // 图标使用局部像素坐标绘制，移动整组指标只需修改起点 x、y。
+    void hardware(int i, int x, int y) {
+        Pen p(mint, 2.6f);
+        p.SetLineJoin(LineJoinRound);
+        auto drawLine = [&](int a, int b, int c, int d) {
+            g.DrawLine(&p, x + a, y + b, x + c, y + d);
+        };
+        auto rect = [&](int a, int b, int c, int d) {
+            g.DrawRectangle(&p, x + a, y + b, c, d);
+        };
+        if (i == 0) {
+            rect(6, 6, 23, 23);
+            rect(12, 12, 11, 11);
+            for (int t : {11, 18, 25}) {
+                drawLine(t, 1, t, 6);
+                drawLine(t, 29, t, 34);
+                drawLine(1, t, 6, t);
+                drawLine(29, t, 34, t);
+            }
+        } else if (i == 1) {
+            rect(2, 7, 39, 21);
+            drawLine(0, 3, 2, 3);
+            drawLine(2, 3, 2, 32);
+            drawLine(9, 32, 27, 32);
+            for (int cx : {13, 30}) {
+                g.DrawEllipse(&p, x + cx - 6, y + 11, 12, 12);
+                drawLine(cx, 17, cx + 1, 17);
+            }
+        } else if (i == 2) {
+            rect(3, 8, 31, 20);
+            for (int t = 7; t <= 31; t += 6) {
+                drawLine(t, 4, t, 8);
+                drawLine(t, 28, t, 32);
+            }
+            drawLine(13, 14, 18, 22);
+            drawLine(18, 22, 23, 14);
+        } else {
+            rect(1, 9, 40, 17);
+            for (int t : {6, 15, 24, 33}) {
+                drawLine(t, 14, t, 21);
+            }
+            for (int t = 3; t < 40; t += 5) {
+                if (t != 18) {
+                    drawLine(t, 26, t, 30);
+                }
+            }
+        }
+    }
+
+    // 隐藏硬件后只给可见项分配位置，避免在中间留下空格。
+    void drawHardware(const Metrics& m, bool columns, bool network) {
+        const wchar_t* names[] = {L"CPU", L"GPU", L"VRAM", L"RAM"};
+        int count = 0, slot = 0;
+        for (int i = 0; i < 4; ++i) {
+            if (cfg.show(1 << i)) {
+                ++count;
+            }
+        }
+        int cols = columns ? min(2, count) : count;
+        for (int i = 0; i < 4; ++i) {
+            if (!cfg.show(1 << i)) {
+                continue;
+            }
+            int span = columns ? 534 : 1162;
+            int width = (span + 38) / cols - 38;
+            int x = 82 + slot % cols * (width + 38);
+            int y = columns ? (count > 2 ? 47 + slot / 2 * 209 : 151) : (network ? 47 : 151);
+            int v = m.value[i];
+            ++slot;
+            hardware(i, x, y);
+            label(names[i], x + 55, y, 31, mint);
+            int w = (int)label(v < 0 ? L"--" : to_wstring(v), x - 2, y + 31, 68, white);
+            label(L"%", x + w + 4, y + 66, 32, muted);
+            box(x, y + 107, width, 6, track);
+            if (v > 0) {
+                box(x, y + 107, max(2, width * v / 100), 6, v >= 90 ? pink : mint);
+            }
+            wchar_t txt[64] = L"--";
+            if (i == 0 && m.cpuGHz > 0) {
+                swprintf_s(txt, L"%.2f GHz", m.cpuGHz);
+            }
+            if (i == 1 && m.gpuMHz) {
+                swprintf_s(txt, L"%u MHz", m.gpuMHz);
+            }
+            if (i == 2 && v >= 0) {
+                swprintf_s(txt, L"%.1f / %.1f GB", m.usedGB, m.freeGB);
+            }
+            if (i == 3) {
+                swprintf_s(txt, L"%.1f GB", m.ramGB);
+            }
+            label(txt, x, y + 122, 30, white);
+        }
+    }
+
+    // 子区块内部使用相同的局部坐标，两种版式只移动原点。
+    void drawRegion() {
+        bool sites = cfg.show(Display::Sites), region = cfg.show(Display::Region);
+        bool clockOn = cfg.show(Display::Clock);
+        int top = sites ? 246 : 300;
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t clock[16];
+        swprintf_s(clock, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond);
+        if (clockOn) {
+            label(clock, region ? 402 : 242, top, 37, white);
+        }
+        if (region) {
+            int fx = clockOn ? 82 : 228, fy = top;
+            if (net.result[0].country == L"JP") {
+                label(L"出口 JP", fx, fy + 1, 34, white);
+            } else {
+                if (net.flag) {
+                    g.DrawImage(net.flag.get(), fx, fy, 64, 48);
+                }
+                if (!net.flag) {
+                    label(L"出口 " + (net.result[0].country.empty() ? wstring(L"--")
+                                                                    : net.result[0].country),
+                          fx, fy + 1, 34, white);
+                } else {
+                    label(net.name.empty() ? L"--" : net.name, fx + 82, fy + 1,
+                          net.name.size() > 3 ? 26 : 34, white);
+                }
+            }
+        }
+        if (!sites) {
+            return;
+        }
+        if (!region && !clockOn) {
+            g.TranslateTransform(0, -39);
+        }
+        for (int k = 0; k < 4; k++) {
+            int x = 131 + 130 * k, ms = net.result[k + 1].ms;
+            icon(k, x, 333, 37);
+            int y = 364;
+            if (ms < 0) {
+                label(ms == -1 ? L"..." : (ms == -3 ? L"待验证" : L"不可达"), x - 36, y, 24,
+                      Color(255, 162, 128));
+            } else {
+                wstring num = to_wstring(ms);
+                int left = x - 15 - int(num.size()) * 8;
+                int right = left + (int)label(num, left, y, 28, white);
+                label(L"ms", right + 5, y + 7, 20, muted);
+            }
+        }
+    }
+
+    // 下载和上传各自按最近 36 个采样点的峰值缩放。
+    void drawTraffic(const Metrics& m) {
+        box(653, 361, 591, 2, rule);
+        label(L"累计", 653, 380, 26, muted);
+        for (int j = 0; j < 2; j++) {
+            int y = 240 + j * 59, x = 653;
+            arrow(x + 14, y + 23, j, 14);
+            int unit;
+            wstring number = formatRate(m.speed[j], unit);
+            const wchar_t* units[] = {L"KB/s", L"MB/s", L"GB/s"};
+            int end = x + 45 + (int)label(number, x + 45, y, 46, white);
+            label(units[unit], end + 9, y + 16, 28, muted);
+            double peak = max(1024., *max_element(m.history[j], m.history[j] + 36));
+            Pen trace(j ? pink : mint, 3);
+            trace.SetLineJoin(LineJoinRound);
+            PointF pts[36];
+            for (int p = 0; p < 36; p++) {
+                pts[p] = PointF(965 + p * 279.f / 35, float(y + 40 - 36 * m.history[j][p] / peak));
+            }
+            g.DrawLines(&trace, pts, 36);
+            int tx = j ? 1050 : 795, ty = 378;
+            arrow(tx - 25, 397, j, 10);
+            wchar_t total[64];
+            swprintf_s(total, L"%.2f", m.prev[j] / 1073741824.);
+            int fs = wcslen(total) > 6 ? 26 : 32;
+            end = tx + (int)label(total, tx, ty + 32 - fs, fs, white);
+            label(L"GB", end + 8, ty + 8, 23, muted);
+        }
+    }
+
+    void compose(const Metrics& m) {
+        bool hw = cfg.show(15),
+             region = cfg.show(Display::Region | Display::Clock | Display::Sites);
+        bool traffic = cfg.show(Display::Traffic);
+        bool columns = cfg.layout == 1;
+        int origin = cfg.right ? 594 : 0;
+        auto move = [&](int x, int y) {
+            g.ResetTransform();
+            g.TranslateTransform(REAL(x + origin), REAL(y));
+        };
+        move(0, 0);
+        if (hw) {
+            drawHardware(m, columns, region || traffic);
+        }
+
+        if (columns && hw) {
+            if (region || traffic) {
+                box(634, 47, 2, 365, rule);
+            }
+            if (region && traffic) {
+                box(653, 225, 591, 2, rule);
+            }
+            if (region) {
+                move(608, traffic ? -200 : -94);
+                drawRegion();
+            }
+            if (traffic) {
+                move(0, region ? 0 : -96);
+                drawTraffic(m);
+            }
+        } else {
+            if (hw && (region || traffic)) {
+                box(82, 225, 1162, 2, rule);
+            }
+            int dy = hw ? 0 : -96;
+            if (region && traffic) {
+                box(610, 249 + dy, 2, 163, rule);
+            }
+            if (region) {
+                move(traffic ? 0 : 330, dy);
+                drawRegion();
+            }
+            if (traffic) {
+                move(region ? 0 : -285, dy);
+                drawTraffic(m);
+            }
+        }
+        g.ResetTransform();
+    }
+
+    bool draw(Metrics& m, vector<B>& jpg) {
+        g.DrawImage(&base, 0, 0, 1920, 462);
+        if (cfg.show(255)) {
+            compose(m);
+        }
+
+        // 将整帧编码到内存中的 JPEG 流，质量设为 90，超过 512 KiB 的帧不发送。
+        g.Flush(FlushIntentionSync);
+        CLSID id = {0x557cf401, 0x1a04, 0x11d3, {0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e}};
+        EncoderParameters ep = {};
+        ep.Count = 1;
+        ULONG quality = 90;
+        ep.Parameter[0] = {EncoderQuality, 1, EncoderParameterValueTypeLong, &quality};
+        IStream* stream = nullptr;
+        if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream))) {
+            return false;
+        }
+        bool ok = img.Save(stream, &id, &ep) == Ok;
+        STATSTG st = {};
+        stream->Stat(&st, STATFLAG_NONAME);
+        while (ok && st.cbSize.QuadPart > 524288 && quality > 30) {
+            quality -= 15;
+            stream->Seek({}, STREAM_SEEK_SET, nullptr);
+            stream->SetSize({});
+            ok = img.Save(stream, &id, &ep) == Ok;
+            stream->Stat(&st, STATFLAG_NONAME);
+        }
+        if (ok && st.cbSize.QuadPart > 0 && st.cbSize.QuadPart <= 524288) {
+            jpg.resize(st.cbSize.LowPart);
+            stream->Seek({}, STREAM_SEEK_SET, nullptr);
+            ULONG n = 0;
+            ok = stream->Read(jpg.data(), (ULONG)jpg.size(), &n) == S_OK && n == jpg.size();
+        } else {
+            ok = false;
+        }
+        stream->Release();
+        return ok;
+    }
+};

@@ -1,0 +1,50 @@
+# Run from a regular PowerShell 7 window on Windows x64.
+param([string]$Version = '1.0.0')
+$ErrorActionPreference = 'Stop'
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a numeric version like 1.0.0' }
+$root = Split-Path $PSScriptRoot
+Set-Location $root
+$stage = Join-Path $root 'build\payload'
+$publish = Join-Path $root 'build\publish'
+New-Item -ItemType Directory -Force $stage, $publish, "$root\release" | Out-Null
+& "$PSScriptRoot\art.ps1" -Destination $stage
+Copy-Item assets\Default.png "$stage\Default.png" -Force
+
+Copy-Item assets\flags $stage -Recurse -Force
+npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
+if ($LASTEXITCODE) { throw 'Icon renderer install failed' }
+node scripts/icons.cjs "$stage\icons"
+if ($LASTEXITCODE) { throw 'Icon rendering failed' }
+
+# Use the MSVC environment installed by Visual Studio / Build Tools.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (!$vs) { throw 'Install the Visual Studio Desktop development with C++ workload.' }
+$dev = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+$compile = 'cl /nologo /utf-8 /std:c++17 /EHsc /O1 /MT /DUNICODE /D_UNICODE /Ibuild /Fo:build\Panel.obj /Fe:build\payload\Panel.exe src\Panel\Panel.cpp /link /SUBSYSTEM:WINDOWS'
+& cmd.exe /d /c ('call "' + $dev + '" -arch=x64 && ' + $compile)
+if ($LASTEXITCODE) { throw 'Native build failed' }
+
+# Only distribute the explicitly selected payload. No local profiles or diagnostics.
+$payload = 'Panel.exe','Default.png','icons','flags','Wallpapers' | ForEach-Object { Join-Path $stage $_ }
+Compress-Archive -Path $payload -DestinationPath build\Panel.zip -Force
+dotnet publish src\Studio\DalanStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$Version -p:DebugType=None -o $publish
+if ($LASTEXITCODE) { throw 'GUI publish failed' }
+
+# Verify the same preview command used by Studio, without USB or network access.
+Add-Type -AssemblyName System.Drawing
+foreach ($layout in 0,1,2) {
+    "$layout 255 50 74 0 0 default draft id 100" | Set-Content "$stage\draft.txt" -Encoding ascii
+    $result = Start-Process "$stage\Panel.exe" -ArgumentList '/draft' -WindowStyle Hidden -PassThru -Wait
+    if ($result.ExitCode) { throw "Preview failed for layout $layout" }
+    $bitmap = [Drawing.Image]::FromFile("$stage\draft.jpg")
+    try {
+        if ($bitmap.Width -ne 1920 -or $bitmap.Height -ne 462) { throw 'Invalid image size' }
+    } finally { $bitmap.Dispose() }
+}
+
+$name = "DalanStudio-$Version-win-x64.exe"
+Copy-Item "$publish\DalanStudio.exe" "release\$name" -Force
+$hash = (Get-FileHash "release\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  $name" | Set-Content "release\$name.sha256" -Encoding ascii
+Write-Host "Ready: release\$name"

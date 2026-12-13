@@ -1,0 +1,70 @@
+name: Windows 11 build and release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version number, for example 1.0.0'
+        required: true
+        type: string
+      publish:
+        description: 'Publish a new GitHub Release'
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '8.0.x'
+      - id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME -replace '^v','' } else { $env:INPUT_VERSION }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected major.minor.patch' }
+          "number=$v" >> $env:GITHUB_OUTPUT
+      - name: Publish single EXE and verify all three layouts
+        shell: pwsh
+        run: ./scripts/build.ps1 -Version '${{ steps.version.outputs.number }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: win-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' || inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name win-x64
+          sha256sum --check *.sha256
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Dalan Studio v$VERSION" \
+            --notes "Windows 11 x64 · 下载 EXE 直接运行，内含 .NET 运行时与四套预设。连接前请退出原厂软件。默认检测出口地区与站点延迟，可在显示区块中关闭。校验文件为 SHA-256。" \
+            *.exe *.sha256
