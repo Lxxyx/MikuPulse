@@ -106,6 +106,49 @@
             </Setter>
         </Style>
 
+        <Style x:Key="NavigationFocus" TargetType="Control">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border CornerRadius="9" Margin="0,2" BorderThickness="1.5"
+                                BorderBrush="{DynamicResource Accent}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Device" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource NavigationFocus}"/>
+            <Setter Property="Padding" Value="0,11,0,11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="9" Margin="0,2" Padding="0">
+                            <Grid>
+                                <Border x:Name="Marker" HorizontalAlignment="Left" Width="3" Height="22" CornerRadius="2"/>
+                                <DockPanel Margin="14,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons"
+                                               FontSize="17" VerticalAlignment="Center"/>
+                                    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource RowHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavFill}"/>
+                                <Setter TargetName="Marker" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Choice" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource ChoiceText}" />

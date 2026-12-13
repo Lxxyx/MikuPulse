@@ -31,12 +31,29 @@ public partial class MainWindow : Window
     string revision = "default";
     static string Engine => Path.GetFullPath("Panel.exe");
 
+    // 侧栏始终贴左。宽屏多出的宽度分给预览和设置卡片，保持长屏原始比例。
+    void FitWorkspace()
+    {
+        double width = Shell.ActualWidth;
+        double height = Shell.ActualHeight - Surface.Margin.Top;
+        if (width <= 0 || height <= 0) return;
+        const double aspect = 462.0 / 1920;
+        const double baseWidth = 1206;
+        double scale = Math.Min(width / baseWidth,
+            Math.Max(height / 874, (height - width * aspect) / (778 - baseWidth * aspect)));
+        PageScale.ScaleX = PageScale.ScaleY = scale;
+        Rail.Width = Surface.ColumnDefinitions[0].Width.Value * scale;
+        double extra = Math.Clamp(width / scale - baseWidth, 0, 386);
+        PreviewRow.Height = new GridLength(266 + extra * aspect);
+    }
+
     public MainWindow()
     {
         Theme.Read();
         InitializeComponent();
         (Theme.Mode == 2 ? Night : Theme.Mode == 1 ? Day : Follow).IsChecked = true;
         Theme.Attach(this);
+        Shell.SizeChanged += (_, _) => FitWorkspace();
         SystemEvents.UserPreferenceChanged += SystemThemeChanged;
         Closed += (_, _) => SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .96);
@@ -281,7 +298,7 @@ public partial class MainWindow : Window
             await job.WaitForExitAsync();
             if (snapshot != edit) return;
             if (job.ExitCode != 0) throw new IOException("无法生成预览，请检查壁纸文件。");
-            Preview.Background = Preset.Picture("draft.jpg", 0, Stretch.Fill);
+            Preview.Background = Preset.Picture("draft.jpg", 0, Stretch.Uniform);
             ApplyButton.IsEnabled = true;
         }
         catch (Exception ex)
@@ -543,12 +560,14 @@ public partial class MainWindow : Window
         try
         {
             CoolerStatus.Text = ReadCoolerStatus(engine);
+            CoolerLight.Fill = (Brush)FindResource(CoolerStatus.Text == "已连接" ? "Accent" : "Neutral");
             SyncTray();
             applied = File.ReadAllText("applied.txt").Trim();
         }
         catch (IOException) { }
         bool online = engine != null && applied == $"{engine.Id} {revision}";
         CaseStatus.Text = engine == null ? "后台未运行" : online ? "已连接" : "等待连接";
+        CaseLight.Fill = (Brush)FindResource(online ? "Accent" : "Neutral");
         Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
         string name = items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse";
         Status.Text = engine == null ? "后台未运行，点击右侧重新连接" :

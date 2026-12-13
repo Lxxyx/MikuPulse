@@ -28,8 +28,9 @@ static class Theme
         ("ChoiceText", "#435363", "#D0D8E1"),
         ("HoverFill", "#F1F6F9", "#353E48"),
         ("SelectedFill", "#E6F6F7", "#193E44"),
-        ("SidebarTop", "#DDEFF3", "#182F36"),
-        ("SidebarBottom", "#E9EDF6", "#1F232F"),
+        ("SidebarTop", "#CDE1F7F7", "#CB14383E"),
+        ("NavFill", "#F4FFFFFF", "#2B3CDCCC"),
+        ("SidebarBottom", "#C8E5EBF6", "#D71B222F"),
         ("RowHover", "#77FFFFFF", "#15FFFFFF"),
         ("RowSelected", "#EAFFFFFF", "#22FFFFFF"),
         ("LayoutIcon", "#49788B", "#9AC9D8"),
@@ -65,6 +66,14 @@ static class Theme
     {
         // Windows 11 的标题栏由桌面窗口管理器单独绘制。
         int enabled = dark ? 1 : 0;
-        DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref enabled, sizeof(int));
+        var handle = new WindowInteropHelper(window).Handle;
+        DwmSetWindowAttribute(handle, 20, ref enabled, sizeof(int));
+        if (window is MainWindow)
+        {
+            // DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW。旧版系统保留实色背景。
+            int mica = 2;
+            bool supported = DwmSetWindowAttribute(handle, 38, ref mica, sizeof(int)) == 0;
+            window.Background = supported ? Brushes.Transparent : (Brush)window.FindResource("Canvas");
+        }
     }
 }

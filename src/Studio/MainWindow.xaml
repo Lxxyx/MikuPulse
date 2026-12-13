@@ -1,50 +1,38 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="MikuPulse.MainWindow" Title="MikuPulse" Icon="Panel.ico"
     Width="1220" Height="837" MinWidth="850" MinHeight="580" WindowStartupLocation="CenterScreen"
-    FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource Text}" Background="{DynamicResource Canvas}"
+    FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource Text}" Background="Transparent"
     TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
-    <Window.Resources>
-        <Style x:Key="Device" TargetType="RadioButton">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Row" Background="Transparent" CornerRadius="9" Margin="0,2" Padding="12,11">
-                            <ContentPresenter/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource RowHover}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource RowSelected}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
-    <Viewbox Stretch="Uniform">
-        <Grid x:Name="Surface" Background="{DynamicResource Canvas}" Width="1190" Height="778">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="-1"
+                      UseAeroCaptionButtons="True" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+    <Grid x:Name="Shell">
+        <!-- 云母由系统绘制，保留透明的原生按钮区。侧栏从窗口上沿一直铺到底部。 -->
+        <Border x:Name="Rail" HorizontalAlignment="Left" IsHitTestVisible="False" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderLine}">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint=".4,1">
+                    <GradientStop Color="{DynamicResource SidebarTop}"/>
+                    <GradientStop Color="{DynamicResource SidebarBottom}" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+        <Grid x:Name="Surface" Margin="0,32,0,0">
+            <Grid.LayoutTransform>
+                <ScaleTransform x:Name="PageScale"/>
+            </Grid.LayoutTransform>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="236"/>
+                <ColumnDefinition Width="252"/>
                 <ColumnDefinition/>
             </Grid.ColumnDefinitions>
-            <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderLine}">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint=".4,1">
-                        <GradientStop Color="{DynamicResource SidebarTop}"/>
-                        <GradientStop Color="{DynamicResource SidebarBottom}" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-                <DockPanel Margin="16,22,16,24">
+            <Border>
+                <DockPanel Margin="16,14,16,22">
                     <StackPanel DockPanel.Dock="Top">
-                        <StackPanel Orientation="Horizontal" Margin="6,0,0,30">
-                            <Image Source="AppIcon.png" Width="42" Height="42" RenderOptions.BitmapScalingMode="HighQuality"/>
-                            <TextBlock Text="MikuPulse" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="10,0,0,30">
+                            <Image Source="AppIcon.png" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center" Margin="10,0,0,0">
+                                <Run Text="Miku"/><Run Text="Pulse" Foreground="{DynamicResource Accent}"/>
+                            </TextBlock>
                         </StackPanel>
                         <TextBlock Text="显示设备" Margin="10,0,0,7" Style="{StaticResource Hint}"/>
                         <RadioButton x:Name="CaseButton" Style="{StaticResource Device}" IsChecked="True" Checked="SelectDevice">
@@ -52,7 +40,10 @@
                                 <Border Width="26" Height="12" CornerRadius="3" BorderThickness="2" BorderBrush="{Binding Foreground, ElementName=CaseButton}"/>
                                 <StackPanel Margin="13,0,0,0">
                                     <TextBlock Text="机箱长屏" FontWeight="SemiBold" FontSize="15"/>
-                                    <TextBlock x:Name="CaseStatus" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <Ellipse x:Name="CaseLight" Width="6" Height="6" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="CaseStatus" Style="{StaticResource Hint}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </RadioButton>
@@ -61,14 +52,17 @@
                                 <Ellipse Width="22" Height="22" Margin="2,0" StrokeThickness="2" Stroke="{Binding Foreground, ElementName=ExtensionsButton}"/>
                                 <StackPanel Margin="13,0,0,0">
                                     <TextBlock Text="水冷圆屏" FontWeight="SemiBold" FontSize="15"/>
-                                    <TextBlock x:Name="CoolerStatus" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <Ellipse x:Name="CoolerLight" Width="6" Height="6" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="CoolerStatus" Style="{StaticResource Hint}"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </RadioButton>
-                        <Separator Background="{DynamicResource BorderLine}" Margin="8,20,8,16"/>
+                        <Separator Background="{DynamicResource BorderLine}" Margin="10,16,10,16"/>
                     </StackPanel>
-                    <StackPanel DockPanel.Dock="Bottom" Margin="7,16,7,0">
-                        <TextBlock Text="界面主题" Margin="0,0,0,7" />
+                    <StackPanel DockPanel.Dock="Bottom" Margin="8,14,8,0">
+                        <TextBlock Text="界面主题" Style="{StaticResource Hint}" Margin="2,0,0,9" />
                         <UniformGrid Columns="3" Margin="-2,0,-2,17">
                             <RadioButton x:Name="Follow" Style="{StaticResource Choice}" GroupName="mode"
                                 FontSize="12" Content="系统" ToolTip="跟随 Windows" Click="ThemeClick" />
@@ -99,11 +93,11 @@
                                         <ControlTemplate TargetType="ListBoxItem">
                                             <Border x:Name="tile" MouseLeftButtonDown="QuickApply"
                                                 ToolTip="双击应用此预设" Background="Transparent" CornerRadius="7"
-                                                Margin="0,2">
+                                                Margin="0,3">
                                                 <Grid>
                                                     <Border x:Name="mark" Background="Transparent" Width="3"
                                                         Height="22" CornerRadius="2" HorizontalAlignment="Left" />
-                                                    <ContentPresenter Margin="10,9,6,9" />
+                                                    <ContentPresenter Margin="13,10,6,10" />
                                                 </Grid>
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -115,7 +109,7 @@
                                                     <Setter TargetName="mark" Property="Background"
                                                         Value="{DynamicResource Accent}" />
                                                     <Setter TargetName="tile" Property="Background"
-                                                        Value="{DynamicResource RowSelected}" />
+                                                        Value="{DynamicResource NavFill}" />
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -126,7 +120,7 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel>
-                                    <Border Width="46" Height="38" CornerRadius="5" Margin="0,0,10,0"
+                                    <Border Width="55" Height="41" CornerRadius="7" Margin="0,0,10,0"
                                         Background="{Binding Thumbnail}" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
@@ -139,15 +133,15 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     </DockPanel>
-                    <StackPanel x:Name="RoundList" Visibility="Collapsed" Margin="6,0">
-                        <TextBlock Text="圆屏内容" FontWeight="SemiBold" Margin="4,5,0,12"/>
+                    <StackPanel x:Name="RoundList" Visibility="Collapsed" Margin="0">
+                        <TextBlock Text="圆屏内容" FontWeight="SemiBold" Margin="10,5,0,12"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
-            <Grid x:Name="CasePage" Grid.Column="1" Margin="26,18,26,18">
+            <Grid x:Name="CasePage" MaxWidth="1340" Grid.Column="1" Margin="26,18,26,18">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="76" />
-                    <RowDefinition Height="266" />
+                    <RowDefinition x:Name="PreviewRow" Height="266" />
                     <RowDefinition Height="16" />
                     <RowDefinition Height="318" />
                     <RowDefinition />
@@ -207,11 +201,11 @@
                 <Grid Grid.Row="3">
 
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="296" />
+                        <ColumnDefinition Width="296*" />
                         <ColumnDefinition Width="14" />
-                        <ColumnDefinition Width="284" />
+                        <ColumnDefinition Width="284*" />
                         <ColumnDefinition Width="14" />
-                        <ColumnDefinition />
+                        <ColumnDefinition Width="294*" />
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource Card}" AllowDrop="True" Drop="DropFile">
                         <StackPanel>
@@ -322,8 +316,8 @@
                     </StackPanel>
                 </DockPanel>
             </Grid>
-            <ContentControl Grid.Column="1" x:Name="RoundPage" Visibility="Collapsed" Margin="26,18"
+            <ContentControl Grid.Column="1" x:Name="RoundPage" MaxWidth="1340" Visibility="Collapsed" Margin="26,18"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Grid>
-    </Viewbox>
+    </Grid>
 </Window>
