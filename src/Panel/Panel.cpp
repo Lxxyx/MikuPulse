@@ -355,6 +355,8 @@ int run(LPWSTR arg) {
 
 // 从登录项启动时工作目录可能不同，统一以程序所在目录寻找背景和图标。
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR arg, int) {
+    // 后台进程独立于 WPF。创建窗口前启用逐屏缩放，让系统按原生分辨率绘制菜单。
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(nullptr, path, MAX_PATH);
     *wcsrchr(path, L'\\') = 0;

@@ -140,6 +140,8 @@ void showMenu() {
     AppendMenuW(menu, MF_STRING, Quit, L"退出后台");
     POINT pt;
     GetCursorPos(&pt);
+    // 将隐藏的菜单所属窗口移到鼠标所在显示器，匹配该屏的 DPI。
+    SetWindowPos(window, nullptr, pt.x, pt.y, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
     SetForegroundWindow(window);
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, window, nullptr);
     PostMessageW(window, WM_NULL, 0, 0);
