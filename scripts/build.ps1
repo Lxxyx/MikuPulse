@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw 'Native build failed' }
 # Only distribute the explicitly selected payload. No local profiles or diagnostics.
 $payload = 'Panel.exe','Default.png','Chibi.png','icons','flags' | ForEach-Object { Join-Path $stage $_ }
 Compress-Archive -Path $payload -DestinationPath build\Panel.zip -Force
-dotnet publish src\Studio\DalanStudio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$Version -p:DebugType=None -o $publish
+dotnet publish src\Studio\MikuPulse.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$Version -p:DebugType=None -o $publish
 if ($LASTEXITCODE) { throw 'GUI publish failed' }
 
 # Verify the same preview command used by Studio, without USB or network access.
@@ -48,8 +48,8 @@ foreach ($layout in 0,1,2) {
     } finally { $bitmap.Dispose() }
 }
 
-$name = "DalanStudio-$Version-win-x64.exe"
-Copy-Item "$publish\DalanStudio.exe" "release\$name" -Force
+$name = "MikuPulse-$Version-win-x64.exe"
+Copy-Item "$publish\MikuPulse.exe" "release\$name" -Force
 $hash = (Get-FileHash "release\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Set-Content "release\$name.sha256" -Encoding ascii
 Write-Host "Ready: release\$name"

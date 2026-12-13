@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ApplicationIcon>Panel.ico</ApplicationIcon>
-    <AssemblyName>DalanStudio</AssemblyName>
+    <AssemblyName>MikuPulse</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Panel.ico" />

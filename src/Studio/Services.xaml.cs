@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Windows;
 using System.Windows.Controls;
 
-namespace Dalan;
+namespace MikuPulse;
 
 public partial class Services : Window
 {

@@ -1,15 +1,11 @@
-<img src="assets/AppIcon.png" width="90" alt="Dalan Studio">
+<img src="assets/AppIcon.png" width="80" alt="MikuPulse">
 
-# Dalan Studio
+# MikuPulse
 
-[Download for Windows 11 x64](https://github.com/Lxxyx/DalanPanel/releases/latest) · [中文](README.md)
+[Download for Windows 11 x64](https://github.com/Lxxyx/MikuPulse/releases/latest) · [中文](README.md)
 
-A Windows app for the **1920 × 462 USB display** in the Aigo Dalan PC case. Set a wallpaper, switch presets, or show live PC stats without running the vendor software.
+Set a wallpaper and show live hardware stats, network speeds and service latency on the Aigo Dalan 1920 × 462 USB display. Choose from two Miku presets or import your own image.
 
-- Choose between classic and chibi Miku presets. Customize layouts, wallpaper framing and background opacity. Light and dark editor themes are available.
-- Show CPU, GPU, memory, time and network traffic.
-- Select up to eight of eleven website latency checks. Region and site checks can be turned off.
+Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到小屏** (Apply). The display keeps updating after you close the editor.
 
-Quit AIGO from the system tray, download the **EXE** from Releases, then select a preset and click **应用到小屏** (Apply). The editor is in Chinese. Closing it leaves the lightweight display process running.
-
-Community project for Aigo USB Device `1D6B:0103`. [MIT](LICENSE) covers the code. Character artwork and brand marks are excluded.
+[MIT license](LICENSE) · [Artwork and credits](docs/guide.md#致谢与授权)

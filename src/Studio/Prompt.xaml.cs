@@ -1,7 +1,7 @@
 using System;
 using System.Windows;
 
-namespace Dalan;
+namespace MikuPulse;
 
 // 统一处理信息、确认和命名弹窗。输入无效时在原位置提示。
 public partial class Prompt : Window

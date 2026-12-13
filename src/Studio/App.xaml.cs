@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Windows;
 
-namespace Dalan;
+namespace MikuPulse;
 
 public partial class App : Application
 {
@@ -20,7 +20,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-        instance = new Mutex(true, @"Local\DalanStudio.Editor", out bool first);
+        instance = new Mutex(true, @"Local\MikuPulse.Editor", out bool first);
         if (!first)
         {
             foreach (var other in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))

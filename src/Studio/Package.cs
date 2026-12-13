@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 
-namespace Dalan;
+namespace MikuPulse;
 
 // 发布版只需要一个入口 EXE。后台程序与资源首次运行时释放到当前用户目录。
 // 配置、用户图片和日志均不在内置资源包里，升级时保留。
@@ -14,7 +14,10 @@ static class Package
     public static void Prepare()
     {
         using var data = Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.zip")!;
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DalanPanel");
+        // 升级时沿用现有数据目录，保留预设、导入的壁纸和后台程序路径。
+        string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string legacy = Path.Combine(root, "DalanPanel");
+        string folder = Directory.Exists(legacy) ? legacy : Path.Combine(root, "MikuPulse");
         Directory.CreateDirectory(folder);
         Directory.SetCurrentDirectory(folder);
 

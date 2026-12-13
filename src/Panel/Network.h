@@ -49,7 +49,7 @@ Probe probe(int i) {
     out.ms = -2;
     WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg = {};
     WinHttpGetIEProxyConfigForCurrentUser(&cfg);
-    HttpHandle session{WinHttpOpen(L"DalanPanel/1.0",
+    HttpHandle session{WinHttpOpen(L"MikuPulse/1.2",
                                    cfg.lpszProxy ? WINHTTP_ACCESS_TYPE_NAMED_PROXY
                                                  : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                    cfg.lpszProxy, cfg.lpszProxyBypass, 0)};

@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace Dalan;
+namespace MikuPulse;
 
 // ID 负责识别预设，名称只用于显示。副本可以引用同一张只读图片。
 public record Preset

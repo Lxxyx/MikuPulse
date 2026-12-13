@@ -65,6 +65,6 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --name win-x64
           sha256sum --check *.sha256
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Dalan Studio v$VERSION" \
-            --notes "Windows 11 x64 · 下载 EXE 直接运行，内含 .NET 运行时与初音原图、Q 版两套预设。连接前请退出原厂软件。支持 11 选 8 站点检测和 1/3/5 秒刷新。校验文件为 SHA-256。" \
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MikuPulse v$VERSION" \
+            --notes "Windows 11 x64 · 下载 EXE 直接运行。升级前请关闭旧版设置窗口，已有预设和登录自启设置会保留。" \
             *.exe *.sha256

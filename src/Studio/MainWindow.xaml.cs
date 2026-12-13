@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Shape = System.Windows.Shapes;
 
-namespace Dalan;
+namespace MikuPulse;
 
 public partial class MainWindow : Window
 {
@@ -44,7 +44,13 @@ public partial class MainWindow : Window
         BuildChoices();
         refresh.Tick += async (_, _) => await Render();
         monitor.Tick += (_, _) => UpdateStatus();
-        Startup.IsChecked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("DalanPanel") != null;
+        using var run = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (run.GetValue("DalanPanel") is string command)
+        {
+            run.SetValue("MikuPulse", command);
+            run.DeleteValue("DalanPanel");
+        }
+        Startup.IsChecked = run.GetValue("MikuPulse") != null;
         Loaded += (_, _) => Safe(() =>
         {
             if (File.Exists(Catalog))
@@ -420,9 +426,9 @@ public partial class MainWindow : Window
     void SetStartup(object sender, RoutedEventArgs e) => Safe(() =>
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (Startup.IsChecked == true) key.SetValue("DalanPanel", "\"" + Engine + "\"");
-        else key.DeleteValue("DalanPanel", false);
-        Startup.IsChecked = key.GetValue("DalanPanel") != null;
+        if (Startup.IsChecked == true) key.SetValue("MikuPulse", "\"" + Engine + "\"");
+        else key.DeleteValue("MikuPulse", false);
+        Startup.IsChecked = key.GetValue("MikuPulse") != null;
     });
 
     static Process? FindEngine() => Process.GetProcessesByName("Panel").FirstOrDefault(p =>
@@ -446,7 +452,7 @@ public partial class MainWindow : Window
         try { applied = File.ReadAllText("applied.txt"); } catch (IOException) { }
         bool online = engine != null && applied == $"{engine.Id} {revision}";
         Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
-        Status.Text = online ? "已连接  ·  " + (items.FirstOrDefault(p => p.Current)?.Name ?? "大岚小屏") :
+        Status.Text = online ? "已连接  ·  " + (items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse") :
             engine == null ? "后台未运行，点击右侧重新连接" : "正在连接或同步画面…";
         Status.ToolTip = Status.Text;
     }

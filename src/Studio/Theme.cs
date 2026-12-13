@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace Dalan;
+namespace MikuPulse;
 
 // 外观由设置窗口管理，与发送到 USB 屏的预设完全分开。
 static class Theme
