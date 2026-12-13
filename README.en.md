@@ -6,6 +6,12 @@
 
 Set a wallpaper and show live hardware stats, network speeds and service latency on the Aigo Dalan 1920 × 462 USB display. Choose from two Miku presets or import your own image.
 
+![Classic Miku with four hardware metrics in one row](docs/images/default.jpg)
+
+![Chibi Miku with two columns and eight latency checks](docs/images/chibi.jpg)
+
 Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到小屏** (Apply). The display keeps updating after you close the editor.
+
+![MikuPulse editor with presets, wallpaper preview and display settings](docs/images/editor.png)
 
 [MIT license](LICENSE) · [Artwork and credits](docs/guide.md#致谢与授权)
