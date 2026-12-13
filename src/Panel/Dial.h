@@ -51,8 +51,25 @@ public:
 
 // 下方圆屏与上方长屏共用监控数据，按选中的位置绘制。
 struct Dial {
-    Bitmap image{480, 480, PixelFormat24bppRGB};
+    Bitmap image{480, 480, PixelFormat32bppARGB};
     Graphics g{&image};
+    unique_ptr<Bitmap> wallpaper;
+
+    // 只在应用配置时读取一次，复制像素后释放文件，允许设置窗口替换壁纸。
+    void loadWallpaper(bool enabled) {
+        wallpaper.reset();
+        if (!enabled) return;
+        Bitmap source(L"atmos.jpg");
+        if (source.GetLastStatus() != Ok) return;
+
+        // GDI+ 的 Clone 仍会持有源文件，导致第二次应用时无法替换 atmos.jpg。
+        // 绘制到独立的内存位图，函数返回后源文件即可被替换。
+        auto pixels = make_unique<Bitmap>(480, 480, PixelFormat32bppARGB);
+        Graphics target(pixels.get());
+        if (target.DrawImage(&source, 0, 0, 480, 480) == Ok)
+            wallpaper = move(pixels);
+    }
+
     Color accent{103, 244, 217}, white{243, 252, 255}, dim{164, 193, 204};
     Color blue{125, 193, 255}, track{30, 51, 61};
     Metrics data;
@@ -196,7 +213,8 @@ struct Dial {
 
     bool draw(int mode, int angle, bool demo, vector<B>& frame, const vector<int>& ids = {}, const ProcessorSensors* sensors = nullptr) {
         g.ResetTransform();
-        g.Clear(Color(5, 11, 17));
+        g.Clear(demo ? Color(0, 0, 0, 0) : Color(5, 11, 17));
+        if (!demo && wallpaper) g.DrawImage(wallpaper.get(), 0, 0, 480, 480);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         g.TranslateTransform(240, 240);
@@ -238,14 +256,19 @@ struct Dial {
             wchar_t time[16], date[24];
             swprintf_s(time, L"%02d:%02d", t.wHour, t.wMinute);
             swprintf_s(date, L"%04d  /  %02d  /  %02d", t.wYear, t.wMonth, t.wDay);
-            ring(-90, 359, demo ? .68f : t.wSecond / 60.f, accent);
+            ring(-90, 360, 1.f, accent);
             const wchar_t* day[] = {L"星期日", L"星期一", L"星期二", L"星期三", L"星期四", L"星期五", L"星期六"};
             text(demo ? L"星期日" : day[t.wDayOfWeek], 240, 139, 36, accent);
             text(demo ? L"10:32" : time, 240, 230, 116, white);
             text(demo ? L"2026  /  12  /  13" : date, 240, 332, 32, dim);
         }
         g.Flush(FlushIntentionSync);
-        return Canvas::encode(image, frame);
+        if (!demo) return Canvas::encode(image, frame);
+
+        // 透明预览层交给编辑器合成，拖动背景滑块时无需反复启动绘制器。
+        const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e}};
+        wstring path = mode == 4 ? L"dial-preview.png" : L"dial" + to_wstring(mode) + L".png";
+        return image.Save(path.c_str(), &png) == Ok;
     }
 };
 
@@ -262,10 +285,7 @@ int customPreview(const wchar_t* args) {
     auto ids = readItems(in);
     Dial dial;
     vector<B> data;
-    if (!dial.draw(4, 0, true, data, ids)) return 1;
-    ofstream file("dial-preview.jpg", ios::binary);
-    file.write((char*)data.data(), data.size());
-    return file.good() ? 0 : 2;
+    return dial.draw(4, 0, true, data, ids) ? 0 : 1;
 }
 
 int previews() {
@@ -273,9 +293,6 @@ int previews() {
     vector<B> data;
     for (int i = 1; i <= 3; ++i) {
         if (!dial.draw(i, 0, true, data)) return 1;
-        ofstream file("dial" + to_string(i) + ".jpg", ios::binary);
-        file.write((char*)data.data(), data.size());
-        if (!file) return 2;
     }
     return 0;
 }

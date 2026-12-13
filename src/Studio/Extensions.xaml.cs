@@ -39,7 +39,7 @@ public partial class Extensions : UserControl
         this.owner = owner;
         // 用本机中文字体生成预览，避免构建机缺少中文字形。
         GenerateSamples("/dials");
-        samples = new[] { Preset.Load("dial1.jpg"), Preset.Load("dial2.jpg"), Preset.Load("dial3.jpg") };
+        samples = new[] { Preset.Load("dial1.png"), Preset.Load("dial2.png"), Preset.Load("dial3.png") };
         // 表盘列表与长屏预设共用导航栏，切换设备时保留各自的草稿。
         LayoutRoot.Children.Remove(Modes);
         sidebar.Children.Add(Modes);
@@ -61,7 +61,9 @@ public partial class Extensions : UserControl
                 }
                 Zoom.Value = int.Parse(fields[2]);
                 Angle.Value = int.Parse(fields[3]);
-                if (fields[4] == "custom" && File.Exists("atmos.png"))
+                var background = fields[4].Split('+');
+                if (background.Length == 2) Backdrop.Value = int.Parse(background[1]);
+                if (background[0] == "custom" && File.Exists("atmos.png"))
                     image = Preset.Load("atmos.png");
             }
         }
@@ -69,6 +71,7 @@ public partial class Extensions : UserControl
         (count == 1 ? One : count == 4 ? Four : Two).IsChecked = true;
         UpdateButtons();
         Zoom.ValueChanged += (_, _) => Render();
+        Backdrop.ValueChanged += (_, _) => Render();
         Angle.ValueChanged += (_, _) => Render();
         Render();
         EnabledSwitch.Click += (_, _) => UpdateHint();
@@ -173,7 +176,7 @@ public partial class Extensions : UserControl
     {
         if (customSample != null) return customSample;
         GenerateSamples($"/dial {Selection}");
-        return customSample = Preset.Load("dial-preview.jpg");
+        return customSample = Preset.Load("dial-preview.png");
     }
 
     static void GenerateSamples(string arguments)
@@ -192,7 +195,10 @@ public partial class Extensions : UserControl
         ZoomLabel.Text = $"{Zoom.Value:F0}%";
         AngleLabel.Text = $"{Angle.Value:F0}°";
         bool wallpaper = mode == 0;
-        ImageOptions.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        BackgroundOptions.Visibility = wallpaper ? Visibility.Collapsed : Visibility.Visible;
+        OpacityLabel.Text = $"{Backdrop.Value:F0}%";
+        ImageHint.Text = wallpaper ? "可直接拖入图片" : "选择或拖入图片，0% 为纯色背景";
+        RefreshHint.Text = mode == 3 ? "每分钟更新" : "实际读数约每秒更新";
         DialInfo.Visibility = wallpaper ? Visibility.Collapsed : Visibility.Visible;
         DialTitle.Text = new[] { "", "显卡温度与功耗", "处理器与显卡频率", "时钟日期", "自由组合" }[mode];
         Combinations.Visibility = mode == 4 ? Visibility.Visible : Visibility.Collapsed;
@@ -201,9 +207,10 @@ public partial class Extensions : UserControl
         {
             1 => "中心显示 显卡核心温度，下方为显卡功耗。与机箱屏上的占用率互补。需要 NVIDIA 显卡。",
             2 => "上方为 处理器频率，下方为 显卡频率。两条弧线分别表示对应的占用率。",
-            _ => "中心显示本地时间，外圈随秒数推进。可在机箱屏关闭时钟，将空间留给网络数据。"
+            _ => "显示本地时间、星期和日期，外圈保持静止。"
         };
-        Preview.ImageSource = Compose(wallpaper ? image : mode == 4 ? CustomSample() : samples[mode - 1], wallpaper ? Zoom.Value : 100);
+        BitmapSource? overlay = wallpaper ? null : mode == 4 ? CustomSample() : samples[mode - 1];
+        Preview.ImageSource = Compose(image, Zoom.Value, wallpaper ? 1 : Backdrop.Value / 100, overlay);
         PreviewHint.Text = wallpaper ? "壁纸预览    ·    480 × 480" : "示例数据    ·    480 × 480";
         UpdateHint();
     }
@@ -215,16 +222,19 @@ public partial class Extensions : UserControl
             (dirty ? "应用后将切换到板载播放" : "实时显示已关闭，当前预览仅供编辑");
     }
 
-    BitmapSource Compose(BitmapSource image, double zoom)
+    BitmapSource Compose(BitmapSource image, double zoom, double opacity = 1, BitmapSource? overlay = null)
     {
         var canvas = new DrawingVisual();
         double scale = 480 * zoom / 100 / Math.Min(image.PixelWidth, image.PixelHeight);
         double width = scale * image.PixelWidth, height = scale * image.PixelHeight;
         using (var g = canvas.RenderOpen())
         {
-            g.DrawRectangle(Brushes.Black, null, new Rect(0, 0, 480, 480));
+            g.DrawRectangle(new SolidColorBrush(Color.FromRgb(5, 11, 17)), null, new Rect(0, 0, 480, 480));
             g.PushTransform(new RotateTransform(Angle.Value, 240, 240));
+            g.PushOpacity(opacity);
             g.DrawImage(image, new Rect(240 - width / 2, 240 - height / 2, width, height));
+            g.Pop();
+            if (overlay != null) g.DrawImage(overlay, new Rect(0, 0, 480, 480));
             g.Pop();
         }
         var bitmap = new RenderTargetBitmap(480, 480, 96, 96, PixelFormats.Pbgra32);
@@ -243,8 +253,7 @@ public partial class Extensions : UserControl
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.EndInit();
             image = bitmap;
-            mode = 0;
-            Wallpaper.IsChecked = true;
+            if (mode != 0 && Backdrop.Value == 0) Backdrop.Value = 30;
             EnabledSwitch.IsChecked = true;
             Zoom.Value = 100;
             Render();
@@ -267,14 +276,15 @@ public partial class Extensions : UserControl
     void DefaultImage(object sender, RoutedEventArgs e)
     {
         image = mascot;
+        if (mode != 0 && Backdrop.Value == 0) Backdrop.Value = 30;
         Zoom.Value = 82;
         Render();
     }
 
-    byte[] Encode()
+    byte[] Encode(double opacity = 1)
     {
         var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
-        encoder.Frames.Add(BitmapFrame.Create(Compose(image, Zoom.Value)));
+        encoder.Frames.Add(BitmapFrame.Create(Compose(image, Zoom.Value, opacity)));
         using var output = new MemoryStream();
         encoder.Save(output);
         return output.ToArray();
@@ -314,12 +324,18 @@ public partial class Extensions : UserControl
                 using var file = File.Create("atmos.png");
                 source.Save(file);
             }
-            File.WriteAllBytes("atmos.jpg.new", Encode());
+            File.WriteAllBytes("atmos.jpg.new", Encode(mode == 0 ? 1 : Backdrop.Value / 100));
             File.Move("atmos.jpg.new", "atmos.jpg", true);
             string kind = custom ? "custom" : "miku";
+            if (Backdrop.Value > 0) kind += $"+{(int)Backdrop.Value}";
             Preset.Write("atmos.txt", $"{(Active ? 1 : 0)} {Guid.NewGuid():N} {(int)Zoom.Value} {(int)Angle.Value} {kind} {mode} {Selection}");
             UpdateHint(false);
             Applied?.Invoke();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            new Prompt(owner, "无法保存圆屏设置",
+                "文件正被占用或没有写入权限。修改已保留在窗口中，请稍后重新应用。").ShowModal();
         }
         catch (Exception ex)
         {

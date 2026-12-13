@@ -88,6 +88,7 @@ void run() {
     vector<B> jpeg;
     string loaded, previous;
     ULONGLONG due = 0;
+    SYSTEMTIME painted{};
     while (!Tray::stopping) {
         string revision, state = "off";
         int enabled = 0, zoom = 0, angle = 0, mode = 0;
@@ -101,15 +102,27 @@ void run() {
         });
         if (needCpu) sensors.request(revision);
         else sensors.close();
+        // 时钟只在本地日期或分钟变化时绘制。其余时间复用同一帧保活。
+        SYSTEMTIME now{};
+        if (mode == 3) GetLocalTime(&now);
+        bool minuteChanged = mode == 3 && (now.wMinute != painted.wMinute ||
+            now.wHour != painted.wHour || now.wDay != painted.wDay ||
+            now.wMonth != painted.wMonth || now.wYear != painted.wYear);
         if (!enabled || Tray::editingStorage) {
             dial.reset();
             screen.close(true);
             due = 0;
-        } else if (revision != loaded || GetTickCount64() >= due) {
+        } else if (revision != loaded || minuteChanged || GetTickCount64() >= due) {
             if (mode > 0) {
-                if (!dial) dial = make_unique<Dial>();
-                if (!dial->draw(mode, angle, false, jpeg, ids, &sensors)) jpeg.clear();
-                loaded = revision;
+                if (!dial || revision != loaded || mode != 3 || minuteChanged || jpeg.empty()) {
+                    if (!dial || revision != loaded) {
+                        dial = make_unique<Dial>();
+                        dial->loadWallpaper(image.find('+') != string::npos);
+                    }
+                    if (!dial->draw(mode, angle, false, jpeg, ids, &sensors)) jpeg.clear();
+                    painted = now;
+                    loaded = revision;
+                }
             } else if (revision != loaded) {
                 dial.reset();
                 ifstream file("atmos.jpg", ios::binary);
@@ -125,7 +138,7 @@ void run() {
             } else {
                 state = "online";
             }
-            due = GetTickCount64() + (mode && state == "online" ? 1000 : 3000);
+            due = GetTickCount64() + (mode && mode != 3 && state == "online" ? 1000 : 3000);
         } else {
             Sleep(250);
             continue;

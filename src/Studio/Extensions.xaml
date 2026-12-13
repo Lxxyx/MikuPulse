@@ -32,13 +32,30 @@
             <Border Background="#101923" CornerRadius="12">
                 <Grid>
                     <TextBlock x:Name="PreviewHint" Foreground="#AEC1D0" Margin="20,15" FontSize="13"/>
-                    <Ellipse Width="404" Height="404" Stroke="#375363" StrokeThickness="1.5"/>
-                    <Ellipse Width="390" Height="390">
+                    <Ellipse Width="354" Height="354" Margin="0,0,0,40" Stroke="#375363" StrokeThickness="1.5"/>
+                    <Ellipse Width="340" Height="340" Margin="0,0,0,40">
                         <Ellipse.Fill><ImageBrush x:Name="Preview" Stretch="UniformToFill"/></Ellipse.Fill>
                     </Ellipse>
+                    <UniformGrid Columns="2" VerticalAlignment="Bottom" Margin="16,0,16,14" TextElement.Foreground="White">
+                        <StackPanel Margin="10,0">
+                    <DockPanel Margin="0,0,0,3">
+                        <TextBlock x:Name="ZoomLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
+                        <TextBlock Text="缩放"/>
+                    </DockPanel>
+                    <Slider x:Name="Zoom" Minimum="45" Maximum="220" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                        </StackPanel>
+                        <StackPanel Margin="10,0">
+                    <DockPanel Margin="0,0,0,3">
+                        <TextBlock x:Name="AngleLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
+                        <TextBlock Text="旋转"/>
+                    </DockPanel>
+                    <Slider x:Name="Angle" Minimum="-180" Maximum="180" TickFrequency="15" IsSnapToTickEnabled="True"/>
+
+                        </StackPanel>
+                    </UniformGrid>
                 </Grid>
             </Border>
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="26">
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="22,12">
                 <StackPanel VerticalAlignment="Center">
                     <StackPanel x:Name="DialInfo" Visibility="Collapsed">
                         <TextBlock x:Name="DialTitle" FontSize="18" FontWeight="SemiBold"/>
@@ -53,27 +70,23 @@
                             <TextBlock x:Name="CpuHint" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"
                                        Foreground="{DynamicResource Subtle}" Text="处理器温度与功耗需要管理员授权。应用后及下次登录自启时会按需询问，取消或无数据时显示 —。"/>
                         </StackPanel>
-                        <TextBlock Text="实际读数约每秒更新" Foreground="{DynamicResource Accent}" Margin="0,0,0,14"/>
+                        <TextBlock x:Name="RefreshHint" Foreground="{DynamicResource Accent}" Margin="0,0,0,14"/>
                     </StackPanel>
                     <StackPanel x:Name="ImageOptions">
-                    <TextBlock Text="冷头壁纸" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="可拖入 PNG、JPG 或 BMP 图片" Margin="0,4,0,13" Foreground="{DynamicResource Subtle}"/>
+                    <TextBlock Text="圆屏壁纸" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="ImageHint" Margin="0,4,0,13" Foreground="{DynamicResource Subtle}"/>
                     <UniformGrid Columns="2" Margin="-4,0">
                         <Button Click="Browse" Content="导入图片" Margin="4,0"/>
                         <Button Click="DefaultImage" Content="内置初音" Margin="4,0"/>
                     </UniformGrid>
-                    <DockPanel Margin="0,17,0,3">
-                        <TextBlock x:Name="ZoomLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
-                        <TextBlock Text="缩放"/>
-                    </DockPanel>
-                    <Slider x:Name="Zoom" Minimum="45" Maximum="220" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                    <StackPanel x:Name="BackgroundOptions">
+                        <DockPanel Margin="0,12,0,3">
+                            <TextBlock x:Name="OpacityLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
+                            <TextBlock Text="壁纸不透明度"/>
+                        </DockPanel>
+                        <Slider x:Name="Backdrop" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
                     </StackPanel>
-                    <DockPanel Margin="0,12,0,3">
-                        <TextBlock x:Name="AngleLabel" Foreground="{DynamicResource Accent}" DockPanel.Dock="Right"/>
-                        <TextBlock Text="旋转"/>
-                    </DockPanel>
-                    <Slider x:Name="Angle" Minimum="-180" Maximum="180" TickFrequency="15" IsSnapToTickEnabled="True"/>
-
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>
