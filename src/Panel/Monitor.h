@@ -11,7 +11,6 @@ using namespace Gdiplus;
 
 // 四项占用率依次是 CPU、GPU、显存和内存，-1 表示暂无数据。网络下标 0 为下载，1 为上传。
 struct Metrics {
-    int fps = -1;
     int value[4] = {-1, -1, -1, -1};
     double speed[2] = {}, history[2][36] = {};
     ULONGLONG time = 0, prev[2] = {}, total = 0, idle = 0;
@@ -206,7 +205,7 @@ struct Canvas {
             t = clamp(t, 0., 1.);
             return t * t * (3. - 2. * t);
         };
-        double depth = cfg.layout != 2 && (cfg.mask || cfg.fps) ? cfg.shade / 100. : 0.;
+        double depth = cfg.layout != 2 && cfg.mask ? cfg.shade / 100. : 0.;
         if (depth == 0 && dw >= 1920 && dh >= 462) {
             return true;
         }
@@ -345,13 +344,13 @@ struct Canvas {
         const wchar_t* names[] = {L"CPU", L"GPU", L"VRAM", L"RAM"};
         int count = 0, slot = 0;
         for (int i = 0; i < 4; ++i) {
-            if (cfg.show(1 << i) || (i == 1 && cfg.fps)) {
+            if (cfg.show(1 << i)) {
                 ++count;
             }
         }
         int cols = columns ? min(2, count) : count;
         for (int i = 0; i < 4; ++i) {
-            if (!cfg.show(1 << i) && !(i == 1 && cfg.fps)) {
+            if (!cfg.show(1 << i)) {
                 continue;
             }
             int span = columns ? 534 : 1162;
@@ -360,17 +359,6 @@ struct Canvas {
             int y = columns ? (count > 2 ? 47 + slot / 2 * 209 : 151) : (network ? 47 : 151);
             int v = m.value[i];
             ++slot;
-            if (i == 1 && cfg.fps) {
-                wstring rate = m.fps < 0 ? L"--" : to_wstring(m.fps);
-                if (!cfg.show(Display::Gpu)) {
-                    hardware(i, x, y);
-                    label(L"FPS", x + 55, y, 31, mint);
-                    label(rate, x, y + 31, 68, white);
-                    label(L"前台应用", x, y + 122, 27, muted);
-                    continue;
-                }
-                label(rate + L" FPS", x + 136, y + 5, rate.size() > 3 ? 20 : 23, white);
-            }
             hardware(i, x, y);
             label(names[i], x + 55, y, 31, mint);
             int w = (int)label(v < 0 ? L"--" : to_wstring(v), x - 2, y + 31, 68, white);
@@ -511,7 +499,7 @@ struct Canvas {
     }
 
     void compose(const Metrics& m) {
-        bool hw = cfg.show(15) || cfg.fps,
+        bool hw = cfg.show(15),
              region = cfg.show(Display::Region | Display::Clock | Display::Sites);
         bool traffic = cfg.show(Display::Traffic);
         bool columns = cfg.layout == 1;
@@ -570,7 +558,7 @@ struct Canvas {
 
     bool draw(Metrics& m, vector<B>& jpg) {
         g.DrawImage(&base, 0, 0, 1920, 462);
-        if (cfg.layout != 2 && (cfg.show(255) || cfg.fps)) {
+        if (cfg.layout != 2 && cfg.show(255)) {
             compose(m);
         }
 

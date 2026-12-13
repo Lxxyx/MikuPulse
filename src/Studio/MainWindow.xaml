@@ -242,8 +242,6 @@
                                 <UniformGrid x:Name="Network" Columns="2" Height="68" Margin="-9,0" />
                                 <Separator Background="{DynamicResource BorderLine}" Margin="0,5,0,7" />
                                 <UniformGrid Columns="2" Margin="-9,0">
-                                    <CheckBox x:Name="ShowFps" Content="FPS" Click="Changed" Margin="9,0" FontSize="13"
-                                        ToolTip="前台应用的 DXGI 提交帧率，启用后将请求管理员权限"/>
                                     <CheckBox x:Name="ShowSeconds" Content="显示秒" Click="Changed" Margin="9,0" FontSize="13"/>
                                 </UniformGrid>
                             </StackPanel>

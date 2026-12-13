@@ -199,7 +199,6 @@ bool frame(vector<B>& jpg) {
 }
 
 #include "Monitor.h"
-#include "FpsClient.h"
 
 // 设置页预览使用固定样例，避免拖动滑块时反复联网或占用实屏。
 int renderDraft() {
@@ -208,7 +207,6 @@ int renderDraft() {
         return 4;
     }
     Metrics m;
-    m.fps = 144;
     int sample[] = {16, 38, 28, 49};
     copy(sample, sample + 4, m.value);
     m.cpuGHz = 4.46;
@@ -299,7 +297,6 @@ int run(LPWSTR arg) {
 
     // 独立于采样间隔，每秒检查设置，每 5 秒发送一次设备心跳。
     ULONGLONG next = GetTickCount64();
-    FpsClient fps;
     int due = 0;
     for (int tick = 0;; tick++) {
         if (tick && tick % 5 == 0) {
@@ -320,7 +317,6 @@ int run(LPWSTR arg) {
                           screen.cfg.show(Display::Sites) ? screen.cfg.services : 0);
         if (changed || tick >= due) {
             due = tick + screen.cfg.interval;
-            m.fps = fps.read(screen.cfg.layout != 2 && screen.cfg.fps);
             m.sample();
             if (!screen.draw(m, jpg)) {
                 logmsg("Render failed");

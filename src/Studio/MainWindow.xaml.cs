@@ -59,7 +59,13 @@ public partial class MainWindow : Window
                 if (fields.Length >= 9)
                 {
                     revision = fields[7];
-                    Preset.ActiveLine = fields.Length == 10 ? line + " 15 1 0 0" : line;
+                    // 补齐早期版本的默认设置，忽略旧版末尾已停用的选项。
+                    Preset.ActiveLine = fields.Length switch
+                    {
+                        10 => line + " 15 1 0",
+                        14 => string.Join(" ", fields, 0, 13),
+                        _ => line
+                    };
                     Preset.ActiveId = fields[8];
                 }
             }
@@ -188,7 +194,6 @@ public partial class MainWindow : Window
         Crop.Value = p.Crop;
         Shade.Value = 100 - p.Shade;
         ShowSeconds.IsChecked = p.Seconds;
-        ShowFps.IsChecked = p.Fps;
         (p.Interval == 5 ? EveryFive : p.Interval == 3 ? EveryThree : EveryOne).IsChecked = true;
         for (int i = 0; i < blocks.Count; i++)
             blocks[i].IsChecked = (p.Mask & (1 << i)) != 0;
@@ -214,7 +219,6 @@ public partial class MainWindow : Window
             Crop = (int)Crop.Value,
             Shade = 100 - (int)Shade.Value,
             Seconds = ShowSeconds.IsChecked == true,
-            Fps = ShowFps.IsChecked == true,
             Interval = EveryFive.IsChecked == true ? 5 : EveryThree.IsChecked == true ? 3 : 1,
             Side = RightSide.IsChecked == true ? 1 : 0,
             Mask = mask
