@@ -76,6 +76,7 @@ public partial class MainWindow : Window
                 }
             }
             UpgradeTemplates();
+            ExportTray();
             Switch(items.FirstOrDefault(p => p.Current) ?? items[0]);
             UpdateStatus();
             monitor.Start();
@@ -353,7 +354,19 @@ public partial class MainWindow : Window
         }
     }
 
-    void Store() => Preset.Write(Catalog, JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+    // 托盘直接使用已保存的显示参数，无需在后台加载 .NET 编辑器。
+    void ExportTray()
+    {
+        Preset.Write("tray.txt", string.Join("\n", items.Select(p =>
+            p.Name.Replace('\t', ' ') + "\t" + p.Encode("tray"))));
+        NotifyTray(0x8003, 0);
+    }
+
+    void Store()
+    {
+        Preset.Write(Catalog, JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+        ExportTray();
+    }
 
     string? AskName(string title, string initial, string? except = null)
     {
@@ -437,23 +450,59 @@ public partial class MainWindow : Window
         catch { return false; }
     });
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr FindWindow(string className, string? title);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window, int message, IntPtr action, IntPtr data);
+
+    static bool NotifyTray(int message, int action)
+    {
+        var window = FindWindow("MikuPulse.Tray", null);
+        return window != IntPtr.Zero && PostMessage(window, message, action, IntPtr.Zero);
+    }
+
     void Reconnect(object sender, RoutedEventArgs e) => Safe(() =>
     {
-        using var engine = FindEngine();
-        if (engine != null) { engine.Kill(); engine.WaitForExit(); }
-        Process.Start(Engine);
+        if (!NotifyTray(0x0111, 2) && FindEngine() == null) Process.Start(Engine);
         UpdateStatus();
     });
+
+    // 托盘切换预设时同步当前标记，保留窗口内未保存的修改。
+    void SyncTray()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        Startup.IsChecked = key?.GetValue("MikuPulse") != null;
+        if (!File.Exists("active.txt")) return;
+        string line = File.ReadAllText("active.txt").Trim();
+        string[] fields = line.Split(' ');
+        if (fields.Length < 9 || fields[7] == revision) return;
+        revision = fields[7];
+        Preset.ActiveLine = line;
+        Preset.ActiveId = fields[8];
+        if (edit == saved && items.FirstOrDefault(p => p.Current) is Preset current)
+            Switch(current);
+        else
+            Presets.Items.Refresh();
+    }
 
     void UpdateStatus()
     {
         using var engine = FindEngine();
         string applied = "";
-        try { applied = File.ReadAllText("applied.txt"); } catch (IOException) { }
+        try
+        {
+            SyncTray();
+            applied = File.ReadAllText("applied.txt").Trim();
+        }
+        catch (IOException) { }
         bool online = engine != null && applied == $"{engine.Id} {revision}";
         Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
-        Status.Text = online ? "已连接  ·  " + (items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse") :
-            engine == null ? "后台未运行，点击右侧重新连接" : "正在连接或同步画面…";
+        string name = items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse";
+        Status.Text = engine == null ? "后台未运行，点击右侧重新连接" :
+            online ? $"已连接  ·  {name}" :
+            applied == "busy" ? "请先退出 AIGO" :
+            applied == "offline" ? "设备未连接，正在重试…" : "正在连接或同步画面…";
         Status.ToolTip = Status.Text;
     }
 }

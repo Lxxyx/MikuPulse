@@ -199,6 +199,7 @@ bool frame(vector<B>& jpg) {
 }
 
 #include "Monitor.h"
+#include "Tray.h"
 
 // 设置页预览使用固定样例，避免拖动滑块时反复联网或占用实屏。
 int renderDraft() {
@@ -237,7 +238,7 @@ int renderDraft() {
     return file.good() ? 0 : 5;
 }
 
-// 只有点击应用才会改变 active.txt。新版本传图成功后再通知设置窗口。
+// 设置窗口与托盘共用 active.txt。新版本传图成功后再通知设置窗口。
 bool loadPreset(Canvas& screen) {
     Display next;
     if (!next.read("active.txt") || next.revision == screen.cfg.revision) {
@@ -255,100 +256,101 @@ bool loadPreset(Canvas& screen) {
     return true;
 }
 
-int run(LPWSTR arg) {
-    if (!wcscmp(arg, L"/draft")) {
-        return renderDraft();
-    }
-    logfile = _wfopen(L"screen.log", L"w");
-    if (!logfile) {
-        return 1;
-    }
-    if (busy()) {
-        logmsg("AIGO running");
-        return 2;
-    }
-    Metrics m;
-    m.sample();
-    Canvas screen;
-    if (!loadPreset(screen) && !screen.background()) {
-        logmsg("Missing Default.png");
-        return 4;
-    }
-    vector<B> jpg;
-
-    // 登录时 USB 可能还没就绪。连接后依次唤醒屏幕、发送心跳、开启实时显示。
-    for (int i = 0; i < 15 && !connectLCD(); i++) {
-        Sleep(1000);
-    }
-    if (dev == INVALID_HANDLE_VALUE) {
-        logmsg("No matching AIGO HID");
-        return 3;
-    }
-    logmsg("AIGO HID 1D6B:0103");
-    if (!command("POST conn") || !command("POST power", R"({"event":"resume"})")) {
-        return 6;
-    }
+// 断开后保留托盘，用户可以直接重连，不需要重启程序。
+bool wakeScreen() {
+    if (!connectLCD() || !command("POST conn") ||
+        !command("POST power", R"({"event":"resume"})")) return false;
     Sleep(300);
     if (!command("STATE all", R"({"heartbeat":1})") ||
-        !command("POST realtimeDisplay", R"({"enable":true})")) {
-        return 7;
-    }
+        !command("POST realtimeDisplay", R"({"enable":true})")) return false;
     Sleep(1500);
+    return true;
+}
 
-    // 独立于采样间隔，每秒检查设置，每 5 秒发送一次设备心跳。
-    ULONGLONG next = GetTickCount64();
-    int due = 0;
-    for (int tick = 0;; tick++) {
-        if (tick && tick % 5 == 0) {
+void disconnect(Tray::State state) {
+    if (dev != INVALID_HANDLE_VALUE) CloseHandle(dev);
+    dev = INVALID_HANDLE_VALUE;
+    ofstream("applied.txt") << (state == Tray::Occupied ? "busy" : "offline");
+    PostMessageW(Tray::window, Tray::refresh, state, 0);
+}
+
+void displayLoop() {
+    Metrics m;
+    Canvas screen;
+    if (!loadPreset(screen)) screen.background();
+    vector<B> jpg;
+    ULONGLONG retry = 0, heartbeat = 0, due = 0;
+    bool first = true;
+    while (!Tray::stopping) {
+        auto now = GetTickCount64();
+        if (Tray::reconnect.exchange(false)) {
+            disconnect(Tray::Connecting);
+            retry = 0;
+        }
+        if (dev == INVALID_HANDLE_VALUE) {
+            if (now < retry) {
+                Sleep(200);
+                continue;
+            }
+            retry = now + 5000;
             if (busy()) {
-                logmsg("AIGO started");
-                break;
+                disconnect(Tray::Occupied);
+                continue;
+            }
+            if (!wakeScreen()) {
+                disconnect(Tray::Offline);
+                continue;
+            }
+            first = true;
+            now = GetTickCount64();
+            heartbeat = now + 5000;
+        }
+
+        // 设备心跳与预设的画面刷新间隔相互独立。
+        if (now >= heartbeat) {
+            heartbeat = now + 5000;
+            if (busy()) {
+                disconnect(Tray::Occupied);
+                continue;
             }
             if (!command("STATE all", R"({"heartbeat":1})")) {
-                logmsg("No heartbeat response");
-                return 9;
-            }
-            if (tick == 5) {
-                logmsg("Heartbeat acknowledged");
+                disconnect(Tray::Offline);
+                continue;
             }
         }
         bool changed = loadPreset(screen);
         screen.net.update(screen.cfg.show(Display::Region),
                           screen.cfg.show(Display::Sites) ? screen.cfg.services : 0);
-        if (changed || tick >= due) {
-            due = tick + screen.cfg.interval;
+        if (first || changed || now >= due) {
+            due = now + 1000 * screen.cfg.interval;
             m.sample();
-            if (!screen.draw(m, jpg)) {
-                logmsg("Render failed");
-                return 5;
-            }
-            if (!frame(jpg)) {
+            if (!screen.draw(m, jpg) || !frame(jpg)) {
                 logmsg("Frame failed");
-                return 8;
-            }
-            if (tick == 0 || changed) {
-                ofstream status("applied.txt");
-                status << GetCurrentProcessId() << " " << screen.cfg.revision;
-            }
-            if (tick == 0 || tick == 10 || tick == 60) {
-                char info[240];
-                sprintf_s(info, "Frame %d bytes=%zu CPU=%d GPU=%d VRAM=%d RAM=%d down=%.0f up=%.0f",
-                          tick, jpg.size(), m.value[0], m.value[1], m.value[2], m.value[3],
-                          m.speed[0], m.speed[1]);
-                logmsg(info);
+                disconnect(Tray::Offline);
+                retry = GetTickCount64() + 5000;
+                continue;
             }
         }
-        // 按预定帧时刻计时，扣除采样、绘制和传输已经花掉的时间。
-        next += 1000;
-        auto now = GetTickCount64();
-        if (next > now) {
-            Sleep(DWORD(next - now));
-        } else {
-            next = now;
+        if (first || changed) {
+            ofstream status("applied.txt");
+            status << GetCurrentProcessId() << " " << screen.cfg.revision;
+            status.close();
+            PostMessageW(Tray::window, Tray::refresh, Tray::Online, 0);
+            logmsg("Frame applied");
+            first = false;
         }
+        // 将渲染用时扣除，保证刷新间隔不会随 USB 写入耗时漂移。
+        auto elapsed = GetTickCount64() - now;
+        if (elapsed < 1000) Sleep((DWORD)(1000 - elapsed));
     }
-    CloseHandle(dev);
-    return 0;
+    if (dev != INVALID_HANDLE_VALUE) CloseHandle(dev);
+}
+
+int run(LPWSTR arg) {
+    if (!wcscmp(arg, L"/draft")) return renderDraft();
+    logfile = _wfopen(L"screen.log", L"w");
+    if (!logfile) return 1;
+    return Tray::run(displayLoop);
 }
 
 // 从登录项启动时工作目录可能不同，统一以程序所在目录寻找背景和图标。

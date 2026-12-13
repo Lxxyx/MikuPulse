@@ -20,6 +20,7 @@ static class Package
         string folder = Directory.Exists(legacy) ? legacy : Path.Combine(root, "MikuPulse");
         Directory.CreateDirectory(folder);
         Directory.SetCurrentDirectory(folder);
+        Preset.Write("editor.txt", Environment.ProcessPath!);
 
         string hash = Convert.ToHexString(SHA256.HashData(data));
         data.Position = 0;

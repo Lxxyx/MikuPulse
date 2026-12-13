@@ -66,5 +66,5 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name win-x64
           sha256sum --check *.sha256
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MikuPulse v$VERSION" \
-            --notes "Windows 11 x64 · 下载 EXE 直接运行。升级前请关闭旧版设置窗口，已有预设和登录自启设置会保留。" \
+            --notes "Windows 11 x64 · 新增系统托盘菜单。双击打开设置，右键切换预设、重连设备、管理登录自启或退出后台。升级前请关闭旧版设置窗口。" \
             *.exe *.sha256

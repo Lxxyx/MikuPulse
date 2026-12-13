@@ -10,7 +10,7 @@ Set a wallpaper and show live hardware stats, network speeds and service latency
 
 ![Chibi Miku with two columns and eight latency checks](docs/images/chibi.jpg)
 
-Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到小屏** (Apply). The display keeps updating after you close the editor.
+Quit AIGO from the system tray, run the downloaded EXE, select a preset and click **应用到小屏** (Apply). The display keeps updating after you close the editor. Double-click the tray icon to reopen settings or right-click to switch presets.
 
 ![MikuPulse editor with presets, wallpaper preview and display settings](docs/images/editor.png)
 
