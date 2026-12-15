@@ -9,11 +9,14 @@
             <RowDefinition Height="66"/>
         </Grid.RowDefinitions>
         <StackPanel x:Name="Modes">
-                <RadioButton x:Name="Wallpaper" Content="壁纸" Style="{StaticResource Device}" Tag="&#xEB9F;" Padding="14,0,0,0" Height="46" GroupName="dialMode" Click="Choose"/>
-                <RadioButton x:Name="Thermal" Content="温度与功耗" Style="{StaticResource Device}" Tag="&#xE9CA;" Padding="14,0,0,0" Height="46" GroupName="dialMode" Click="Choose"/>
-                <RadioButton x:Name="Clocks" Content="处理器与显卡频率" Style="{StaticResource Device}" Tag="&#xE9D9;" Padding="14,0,0,0" Height="46" GroupName="dialMode" Click="Choose"/>
-                <RadioButton x:Name="Time" Content="时钟日期" Style="{StaticResource Device}" Tag="&#xE823;" Padding="14,0,0,0" Height="46" GroupName="dialMode" Click="Choose"/>
-                <RadioButton x:Name="Custom" Content="自由组合" Style="{StaticResource Device}" Tag="&#xE80A;" Padding="14,0,0,0" Height="46" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Wallpaper" Content="壁纸" Style="{StaticResource Device}" Tag="&#xEB9F;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Thermal" Content="温度与功耗" Style="{StaticResource Device}" Tag="&#xE9CA;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Clocks" Content="处理器与显卡频率" Style="{StaticResource Device}" Tag="&#xE9D9;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Time" Content="时钟日期" Style="{StaticResource Device}" Tag="&#xE823;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Custom" Content="自由组合" Style="{StaticResource Device}" Tag="&#xE80A;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="Cores" Content="逐核负载" Style="{StaticResource Device}" Tag="&#xE950;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="CpuTop" Content="处理器排行" Style="{StaticResource Device}" Tag="&#xE9D9;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
+                <RadioButton x:Name="RamTop" Content="内存排行" Style="{StaticResource Device}" Tag="&#xE8FD;" Padding="14,0,0,0" Height="36" GroupName="dialMode" Click="Choose"/>
             </StackPanel>
 
         <DockPanel Margin="0,0,0,12">

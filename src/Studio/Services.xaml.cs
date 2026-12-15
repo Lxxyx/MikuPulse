@@ -7,7 +7,7 @@ namespace MikuPulse;
 public partial class Services : Window
 {
     // 顺序固定，位标记与 Network.h 的 endpoints 表对应。
-    readonly string[] names = { "Google", "YouTube", "GitHub", "ChatGPT", "Claude", "Gemini",
+    internal static readonly string[] names = { "Google", "YouTube", "GitHub", "ChatGPT", "Claude", "Gemini",
                                 "Cloudflare", "Microsoft", "X", "Telegram", "Discord" };
     public int Mask { get; private set; }
 

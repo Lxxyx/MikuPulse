@@ -203,6 +203,7 @@ bool frame(vector<B>& jpg) {
 }
 
 #include "Monitor.h"
+#include "Reading.h"
 #include "Tray.h"
 #include "Atmos.h"
 #include <chrono>
@@ -236,6 +237,8 @@ int renderDraft() {
         screen.net.result[k].ms = 105 + k * 32;
     }
     vector<B> jpg;
+    screen.preview = true;
+    screen.rotate(0, true);
     screen.motion.begin(screen.cfg, screen.net, m, false);
     if (!screen.draw(m, jpg)) {
         return 5;
@@ -259,7 +262,7 @@ bool loadPreset(Canvas& screen) {
         logmsg("Cannot load wallpaper");
         return false;
     }
-    screen.net.next = 0;
+
     return true;
 }
 
@@ -320,6 +323,17 @@ void displayLoop() {
             disconnect(Tray::Connecting);
             retry = 0;
         }
+        // 合并两个显示设备选择的检测服务，只发一轮请求。桌面可独立于机箱屏运行。
+        UINT selected = Desktop::requested.load();
+        UINT network = selected >> 20;
+        if (dev != INVALID_HANDLE_VALUE) {
+            if ((screen.cfg.pages & 1) && screen.cfg.show(Display::Region)) network |= 1;
+            if ((screen.cfg.pages & 1) && screen.cfg.show(Display::Sites)) network |= screen.cfg.services << 1;
+        }
+        if (network) {
+            screen.net.update(network & 1, network >> 1);
+            if (selected >> 20) Desktop::publishNetwork(screen.net);
+        }
         if (dev == INVALID_HANDLE_VALUE) {
             if (now < retry) {
                 Sleep(200);
@@ -352,9 +366,11 @@ void displayLoop() {
             }
         }
         bool changed = loadPreset(screen);
-        screen.net.update(screen.cfg.show(Display::Region),
-                          screen.cfg.show(Display::Sites) ? screen.cfg.services : 0);
-        if (first || changed || now >= due) {
+        // 后台保持轮换页的基准读数，切入时即可计算各进程的占用率。
+        if (screen.cfg.layout != 2 && (screen.cfg.pages & 14))
+            Insights::read((screen.cfg.pages & 2) != 0, (screen.cfg.pages & 12) != 0, false);
+        bool rotated = screen.rotate(now, first || changed);
+        if (first || changed || rotated || now >= due) {
             due = now + 1000 * screen.cfg.interval;
             m = readMetrics();
             if (!present(screen, m, jpg, !first && !changed)) {
@@ -381,6 +397,7 @@ void displayLoop() {
 
 int run(LPWSTR arg) {
     if (!wcsncmp(arg, L"/dial ", 6)) return Atmos::customPreview(arg + 6);
+    if (!wcsncmp(arg, L"/desktop ", 9)) return Desktop::preview(arg + 9);
     if (!wcscmp(arg, L"/dials")) return Atmos::previews();
     if (!wcscmp(arg, L"/draft")) return renderDraft();
     logfile = _wfopen(L"screen.log", L"w");

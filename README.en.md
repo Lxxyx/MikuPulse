@@ -6,6 +6,8 @@
 
 Set a wallpaper and show live hardware stats, network speeds and service latency on the Aigo Dalan 1920 × 462 USB display. Choose from two Miku presets or import your own image.
 
+The desktop widget works without a USB display. Track network speeds, per-core load and top processes. The widget hides when an app goes full screen on the same monitor.
+
 ![Classic Miku with four hardware metrics in one row](docs/images/default.jpg)
 
 ![Chibi Miku with two columns and eight latency checks](docs/images/chibi.jpg)

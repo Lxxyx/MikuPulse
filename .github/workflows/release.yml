@@ -66,5 +66,11 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name win-x64
           sha256sum --check *.sha256
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MikuPulse v$VERSION" \
-            --notes "Windows 11 x64 · 圆屏支持单项、双项和四项，20 个中文指标按硬件分类。处理器温度、功耗及最热核心按需请求管理员授权，需要 PawnIO 驱动。升级前请先关闭旧版设置窗口。" \
+            --notes "Windows 11 x64 · 下载下方 EXE 即可运行，升级前请先关闭旧版设置窗口。
+
+          - 新增独立桌面看板，可选单排或双排、大小、图标和监控指标。切换内容时保持靠边位置，同屏游戏或视频全屏时自动隐藏。
+          - 三种显示设备都支持逐核负载、CPU 和内存进程排行。
+          - 机箱长屏可每隔 5 到 10 秒轮换出口信息、逐核负载和进程排行，优化了服务延迟数字的大小和间距。
+
+          处理器温度、功耗及最热核心需要 PawnIO 驱动，程序会按需请求管理员授权。" \
             *.exe *.sha256

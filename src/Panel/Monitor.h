@@ -10,6 +10,7 @@
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "ole32.lib")
 using namespace Gdiplus;
+#include "Insights.h"
 
 // 四项占用率依次是 CPU、GPU、显存和内存，-1 表示暂无数据。网络下标 0 为下载，1 为上传。
 struct Metrics {
@@ -432,7 +433,7 @@ struct Canvas {
             int span = columns ? 534 : 1162;
             int width = (span + 38) / cols - 38;
             int x = 82 + slot % cols * (width + 38);
-            int y = columns ? (count > 2 ? 47 + slot / 2 * 209 : 151) : (network ? 47 : 151);
+            int y = columns ? (count > 2 ? 55 + slot / 2 * 193 : 151) : (network ? 55 : 151);
             int v = m.value[i];
             ++slot;
             hardware(i, x, y);
@@ -450,7 +451,25 @@ struct Canvas {
     }
 
     // 子区块内部使用相同的局部坐标，两种版式只移动原点。
+    bool preview = false;
+    int currentPage = 0;
+    ULONGLONG nextPage = 0;
+
+    bool rotate(ULONGLONG now, bool reset) {
+        if (!reset && now < nextPage) return false;
+        int before = currentPage;
+        if (reset) currentPage = -1;
+        do { currentPage = (currentPage + 1) % 4; }
+        while (!(cfg.pages & (1 << currentPage)));
+        nextPage = now + 1000 * cfg.rotation;
+        return before != currentPage;
+    }
+
     void drawRegion(int extra = 0) {
+        if (currentPage != 0) {
+            Insights::draw(g, currentPage, false, preview, mint);
+            return;
+        }
         bool sites = cfg.show(Display::Sites), region = cfg.show(Display::Region);
         bool clockOn = cfg.show(Display::Clock);
         int top = sites ? 246 : 300;
@@ -497,36 +516,39 @@ struct Canvas {
                 if (value >= 0) return to_wstring(value);
                 return value == -1 ? L"..." : (value == -3 ? L"待验证" : L"不可达");
             };
-            // 5 至 8 项按两排等分。紧凑模式共用毫秒单位，避免数字互相挤压。
+            // 依据淡入淡出时实际显示的读数排版，避免换位数时单位挤进下一列。
+            int shown = t < .5f ? previous : ms;
+            Color tint = shown < 0 ? Color(255, 162, 128) : white;
             if (count > 4) {
                 int cols = (count + 1) / 2;
                 int row = i / cols, cells = row ? count - cols : cols;
-                int x = 82 + (520 + extra) * (i % cols) / cells, y = 325 + row * 59;
+                int x = 82 + (520 + extra) * (i % cols) / cells, y = 320 + row * 59;
+                bool compact = (520 + extra) / cells < 155;
                 icon(k, x + 18, y, 35);
-                int size = ms < 0 ? 21 : (ms >= 1000 ? 24 : 28);
-                int end = x + 44 + fade(delay(previous), delay(ms), x + 44, y - size * 2 / 3,
-                                        size, ms < 0 ? Color(255, 162, 128) : white, t);
-                if (ms >= 0 && ms < 1000) {
-                    label(L"ms", end + 3, y - 6, 16, muted);
-                }
+                int left = x + (compact ? 46 : 51);
+                int size = shown < 0 ? 22 : (shown >= 1000 ? 26 : compact ? 29 : 32);
+                int end = left + fade(delay(previous), delay(ms), left, y - size * 2 / 3,
+                                      size, tint, t);
+                if (shown >= 0 && (shown < 1000 || (!compact && shown < 10000)))
+                    label(L"ms", end + (compact ? 4 : 6), y - 7, compact ? 15 : 18, muted);
                 continue;
             }
             int x = 66 + (2 * i + 1) * 260 / count;
-            icon(k, x, 333, 37);
-            int y = 364;
-            int left = ms < 0 ? x - 36 : x - 15 - int(delay(ms).size()) * 8;
-            int right = left + fade(delay(previous), delay(ms), left, y, ms < 0 ? 24 : 28,
-                                    ms < 0 ? Color(255, 162, 128) : white, t);
-            if (ms >= 0) label(L"ms", right + 5, y + 7, 20, muted);
+            icon(k, x, 329, 37);
+            int y = 357;
+            int size = shown < 0 ? 24 : (shown >= 1000 ? 28 : 32);
+            int left = shown < 0 ? x - 36 : x - 17 - int(delay(shown).size()) * size * 3 / 10;
+            int right = left + fade(delay(previous), delay(ms), left, y, size, tint, t);
+            if (shown >= 0) label(L"ms", right + 6, y + size - 21, 20, muted);
         }
     }
 
     // 下载和上传各自按最近 36 个采样点的峰值缩放。
     void drawTraffic(const Metrics& m, int extra = 0) {
-        box(653, 361, 591 - extra, 2, rule);
-        label(L"累计", 653, 380, 26, muted);
+        box(653, 357, 591 - extra, 2, rule);
+        label(L"累计", 653, 372, 26, muted);
         for (int j = 0; j < 2; j++) {
-            int y = 240 + j * 59, x = 653;
+            int y = 240 + j * 56, x = 653;
             arrow(x + 14, y + 23, j, 14);
             const auto& a = motion.from;
             const auto& b = motion.to;
@@ -558,8 +580,8 @@ struct Canvas {
             if (t >= 1) g.DrawLines(&trace, pts + 1, 36);
             else g.DrawLines(&trace, pts, t == 0 ? 36 : 37);
             g.Restore(state);
-            int tx = j ? 1050 - extra * 3 / 4 : 795 - extra / 4, ty = 378;
-            arrow(tx - 25, 397, j, 10);
+            int tx = j ? 1050 - extra * 3 / 4 : 795 - extra / 4, ty = 370;
+            arrow(tx - 25, 389, j, 10);
             int fs = b.total[j].size() > 6 ? 26 : 32;
             end = tx + roll(a.total[j], b.total[j], tx, ty + 32 - fs, fs, motion.progress(250),
                             m.prev[j] > 0);
@@ -569,7 +591,7 @@ struct Canvas {
 
     void compose(const Metrics& m) {
         bool hw = cfg.show(15),
-             region = cfg.show(Display::Region | Display::Clock | Display::Sites);
+             region = cfg.show(Display::Region | Display::Clock | Display::Sites) || currentPage != 0;
         bool traffic = cfg.show(Display::Traffic);
         bool columns = cfg.layout == 1;
         int origin = cfg.right ? 594 : 0;
@@ -584,14 +606,14 @@ struct Canvas {
 
         if (columns && hw) {
             if (region || traffic) {
-                box(634, 47, 2, 365, rule);
+                box(634, 55, 2, 349, rule);
             }
             if (region && traffic) {
                 box(653, 225, 591, 2, rule);
             }
             if (region) {
-                move(608, traffic ? -200 : -94);
-                drawRegion();
+                move(582, traffic ? -192 : -94);
+                drawRegion(54);
             }
             if (traffic) {
                 move(0, region ? 0 : -96);
@@ -608,13 +630,13 @@ struct Canvas {
                     count += bits & 1;
                 }
             }
-            int extra = traffic ? (count >= 7 ? 96 : count >= 5 ? 36 : 0) : 0;
+            int extra = count >= 7 ? 124 : count >= 5 ? 56 : 0;
             int dy = hw ? 0 : -96;
             if (region && traffic) {
-                box(610 + extra, 249 + dy, 2, 163, rule);
+                box(610 + extra, 249 + dy, 2, 155, rule);
             }
             if (region) {
-                move(traffic ? 0 : 330, dy);
+                move(traffic ? 0 : 330 - extra / 2, dy);
                 drawRegion(extra);
             }
             if (traffic) {
@@ -627,7 +649,7 @@ struct Canvas {
 
     bool draw(Metrics& m, vector<B>& jpg) {
         g.DrawImage(&base, 0, 0, 1920, 462);
-        if (cfg.layout != 2 && cfg.show(255)) {
+        if (cfg.layout != 2 && (cfg.show(255) || currentPage)) {
             compose(m);
         }
 

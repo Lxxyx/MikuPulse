@@ -1,6 +1,7 @@
 #pragma once
 #include <shellapi.h>
 #include <atomic>
+#include "Desktop.h"
 #include <thread>
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -113,6 +114,10 @@ void selectPreset(string settings) {
 }
 
 void execute(UINT action) {
+    if (action >= Desktop::Toggle && action <= Desktop::Size125) {
+        Desktop::execute(action);
+        return;
+    }
     switch (action) {
     case Open: openEditor(); break;
     case Reconnect: reconnect = true; break;
@@ -140,6 +145,7 @@ void showMenu() {
     SetMenuDefaultItem(menu, Open, FALSE);
     AppendMenuW(menu, MF_POPUP, (UINT_PTR)presets, L"切换预设");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, Desktop::visible ? MF_CHECKED : MF_STRING, Desktop::Toggle, L"桌面看板");
     AppendMenuW(menu, MF_STRING, Reconnect, L"重新连接设备");
     AppendMenuW(menu, startsAtLogin() ? MF_CHECKED : MF_STRING, Startup, L"登录时自动启动");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -164,6 +170,9 @@ LRESULT CALLBACK handle(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case callback:
         if (l == WM_LBUTTONDBLCLK) openEditor();
         if (l == WM_RBUTTONUP || l == WM_CONTEXTMENU) showMenu();
+        return 0;
+    case WM_APP + 5:
+        Desktop::configure(UINT(w), ULONGLONG(l));
         return 0;
     case WM_APP + 4:
         editingStorage = w != 0;
@@ -205,9 +214,11 @@ int run(void (*display)()) {
     icon.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
     readChoices();
     updateIcon(NIM_ADD);
+    Desktop::start(wc.hInstance);
     thread worker(display);
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+    Desktop::stop();
     worker.join();
     return 0;
 }

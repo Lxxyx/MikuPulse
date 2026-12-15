@@ -7,6 +7,7 @@ struct Display {
     int layout = 0, mask = 255, crop = 50, shade = 74, right = 0, accent = 0;
     int zoom = 100;
     bool smooth = true;
+    int pages = 1, rotation = 5;
     // 低 11 位按服务排列。旧版预设继续使用前四项、每秒刷新。
     int services = 15, interval = 1, seconds = 0;
     string image = "default", revision = "default";
@@ -40,6 +41,9 @@ struct Display {
         // 旧版第 14 列曾是数字开关，用文本标记避免误读。
         string transition;
         if (in >> transition) smooth = transition != "still";
+        in >> pages >> rotation;
+        if (pages < 1 || pages > 15) pages = 1;
+        rotation = clamp(rotation, 5, 10);
         return services > 0 && services < 2048 &&
                (interval == 1 || interval == 3 || interval == 5) && zoom >= 70 && zoom <= 145 &&
                layout >= 0 && layout <= 2 && mask >= 0 && mask <= 255 && crop >= 0 && crop <= 100 &&

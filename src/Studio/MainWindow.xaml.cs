@@ -255,6 +255,52 @@ public partial class MainWindow : Window
         Schedule();
     }
 
+    void SetRotation(object sender, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Margin = new Thickness(24), Width = 365 };
+        var dialog = new Window
+        {
+            Owner = this, Title = "出口区内容", Content = panel, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight, Background = (Brush)FindResource("Canvas"),
+            Foreground = (Brush)FindResource("Text"), FontSize = 14
+        };
+        Theme.Attach(dialog);
+        panel.Children.Add(new TextBlock { Text = "选一项固定显示，选多项按顺序轮换。", Margin = new Thickness(0, 0, 0, 12) });
+        string[] names = { "出口、时钟与服务", "逐核负载", "处理器排行", "内存排行" };
+        var pages = names.Select((n, i) => new CheckBox { Content = n, IsChecked = (edit.RegionPages & (1 << i)) != 0,
+            Margin = new Thickness(0, 8, 0, 8) }).ToArray();
+        var label = new TextBlock { Margin = new Thickness(0, 18, 0, 8) };
+        var slider = new Slider { Minimum = 5, Maximum = 10, Value = edit.Rotation,
+            TickFrequency = 1, IsSnapToTickEnabled = true };
+        var confirm = new Button { Content = "确定", Style = (Style)FindResource("Primary"),
+            Margin = new Thickness(0, 20, 0, 0), IsDefault = true };
+        void Update()
+        {
+            int n = pages.Count(c => c.IsChecked == true);
+            confirm.IsEnabled = n > 0;
+            slider.IsEnabled = n > 1;
+            label.Text = n > 1 ? $"每 {slider.Value:F0} 秒切换" : "选择多项后可调整轮换时间";
+        }
+        foreach (var page in pages) { panel.Children.Add(page); page.Click += (_, _) => Update(); }
+        panel.Children.Add(label);
+        panel.Children.Add(slider);
+        panel.Children.Add(confirm);
+        slider.ValueChanged += (_, _) => Update();
+        confirm.Click += (_, _) => dialog.DialogResult = true;
+        Update();
+        if (dialog.ShowDialog() != true) return;
+        int bits = 0;
+        for (int i = 0; i < pages.Length; i++) if (pages[i].IsChecked == true) bits |= 1 << i;
+        if ((bits & 1) != 0 && (edit.Mask & 112) == 0)
+        {
+            blocks[4].IsChecked = true;
+            edit = edit with { Mask = edit.Mask | 16 };
+        }
+        edit = edit with { RegionPages = bits, Rotation = (int)slider.Value };
+        Schedule();
+    }
+
     void ChooseServices(object sender, RoutedEventArgs e)
     {
         var dialog = new Services(this, edit.Services);
@@ -273,6 +319,11 @@ public partial class MainWindow : Window
         ShadeValue.Text = $"{100 - edit.Shade}%";
         ServiceButton.Content = $"检测服务 · {System.Numerics.BitOperations.PopCount((uint)edit.Services)}  ›";
         ServiceButton.IsEnabled = edit.Layout != 2;
+        RotationButton.Content = edit.RegionPages switch
+        {
+            1 => "出口轮换 ›", 2 => "逐核负载 ›", 4 => "处理器排行 ›", 8 => "内存排行 ›",
+            _ => $"轮换 · {edit.Rotation} 秒 ›"
+        };
         ShowSeconds.IsEnabled = blocks[5].IsChecked == true;
         ShowSeconds.Opacity = ShowSeconds.IsEnabled ? 1 : .4;
         foreach (var group in new[] { StyleGroup, ShadeGroup, BlockGroup })
@@ -484,6 +535,9 @@ public partial class MainWindow : Window
         return window != IntPtr.Zero && PostMessage(window, message, action, IntPtr.Zero);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+
     void Reconnect(object sender, RoutedEventArgs e) => Safe(() =>
     {
         if (!NotifyTray(0x0111, 2) && FindEngine() == null) Process.Start(Engine);
@@ -517,7 +571,9 @@ public partial class MainWindow : Window
         bool cooler = sender == ExtensionsButton;
         if (cooler && round == null) LoadRoundPage();
         RoundList.Visibility = RoundPage.Visibility = cooler ? Visibility.Visible : Visibility.Collapsed;
-        CaseList.Visibility = CasePage.Visibility = cooler ? Visibility.Collapsed : Visibility.Visible;
+        BoardList.Visibility = BoardPage.Visibility = sender == DesktopButton ? Visibility.Visible : Visibility.Collapsed;
+        CaseList.Visibility = CasePage.Visibility = sender == CaseButton ? Visibility.Visible : Visibility.Collapsed;
+        if (sender == DesktopButton) SyncBoard();
     }
 
     void LoadRoundPage() => Safe(() =>
@@ -556,6 +612,7 @@ public partial class MainWindow : Window
     void UpdateStatus()
     {
         using var engine = FindEngine();
+        SyncBoard();
         string applied = "";
         try
         {

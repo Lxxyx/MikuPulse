@@ -100,8 +100,14 @@ void run() {
         bool needCpu = enabled && mode == 4 && any_of(ids.begin(), ids.end(), [](int item) {
             return item >= 17 && item <= 19;
         });
-        if (needCpu) sensors.request(revision);
+        bool desktopCpu = (Desktop::requested.load() & (7u << 16)) != 0;
+        if (needCpu || desktopCpu) sensors.request(needCpu ? revision : "desktop");
         else sensors.close();
+        if (desktopCpu) {
+            Metrics cpu;
+            sensors.read(cpu);
+            for (int i = 0; i < 3; ++i) Desktop::processor[i] = cpu.processor[i];
+        }
         // 时钟只在本地日期或分钟变化时绘制。其余时间复用同一帧保活。
         SYSTEMTIME now{};
         if (mode == 3) GetLocalTime(&now);

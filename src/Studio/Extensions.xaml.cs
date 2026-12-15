@@ -19,7 +19,7 @@ public partial class Extensions : UserControl
     readonly int[] readings = { 7, 8, 5, 6 };
     string Selection => string.Join(" ", readings.Take(count));
     BitmapSource? customSample;
-    static readonly string[] names = {
+    internal static readonly string[] names = {
         "不显示", "处理器占用", "显卡占用", "显存占用", "内存占用", "处理器频率", "显卡频率",
         "显卡温度", "显卡功耗", "显存已用", "显存剩余", "内存已用", "下载速度", "上传速度",
         "累计下载", "累计上传", "时间", "处理器温度", "处理器功耗", "最热核心", "内存可用"
@@ -39,7 +39,8 @@ public partial class Extensions : UserControl
         this.owner = owner;
         // 用本机中文字体生成预览，避免构建机缺少中文字形。
         GenerateSamples("/dials");
-        samples = new[] { Preset.Load("dial1.png"), Preset.Load("dial2.png"), Preset.Load("dial3.png") };
+        samples = new[] { Preset.Load("dial1.png"), Preset.Load("dial2.png"), Preset.Load("dial3.png"),
+            Preset.Load("dial5.png"), Preset.Load("dial6.png"), Preset.Load("dial7.png") };
         // 表盘列表与长屏预设共用导航栏，切换设备时保留各自的草稿。
         LayoutRoot.Children.Remove(Modes);
         sidebar.Children.Add(Modes);
@@ -67,7 +68,7 @@ public partial class Extensions : UserControl
                     image = Preset.Load("atmos.png");
             }
         }
-        new[] { Wallpaper, Thermal, Clocks, Time, Custom }[mode].IsChecked = true;
+        new[] { Wallpaper, Thermal, Clocks, Time, Custom, Cores, CpuTop, RamTop }[mode].IsChecked = true;
         (count == 1 ? One : count == 4 ? Four : Two).IsChecked = true;
         UpdateButtons();
         Zoom.ValueChanged += (_, _) => Render();
@@ -81,7 +82,7 @@ public partial class Extensions : UserControl
     void Choose(object sender, RoutedEventArgs e)
     {
         mode = Thermal.IsChecked == true ? 1 : Clocks.IsChecked == true ? 2 : Time.IsChecked == true ? 3 :
-               Custom.IsChecked == true ? 4 : 0;
+               Custom.IsChecked == true ? 4 : Cores.IsChecked == true ? 5 : CpuTop.IsChecked == true ? 6 : RamTop.IsChecked == true ? 7 : 0;
         EnabledSwitch.IsChecked = true;
         Render();
     }
@@ -200,16 +201,19 @@ public partial class Extensions : UserControl
         ImageHint.Text = wallpaper ? "可直接拖入图片" : "选择或拖入图片，0% 为纯色背景";
         RefreshHint.Text = mode == 3 ? "每分钟更新" : "实际读数约每秒更新";
         DialInfo.Visibility = wallpaper ? Visibility.Collapsed : Visibility.Visible;
-        DialTitle.Text = new[] { "", "显卡温度与功耗", "处理器与显卡频率", "时钟日期", "自由组合" }[mode];
+        DialTitle.Text = new[] { "", "显卡温度与功耗", "处理器与显卡频率", "时钟日期", "自由组合", "逐核负载", "处理器排行", "内存排行" }[mode];
         Combinations.Visibility = mode == 4 ? Visibility.Visible : Visibility.Collapsed;
         Description.Visibility = mode == 4 ? Visibility.Collapsed : Visibility.Visible;
         Description.Text = mode switch
         {
             1 => "中心显示 显卡核心温度，下方为显卡功耗。与机箱屏上的占用率互补。需要 NVIDIA 显卡。",
             2 => "上方为 处理器频率，下方为 显卡频率。两条弧线分别表示对应的占用率。",
+            5 => "每格代表一个物理核心，按系统顺序排列。数字为占用百分比，达到 85% 时显示粉色。",
+            6 => "按整机处理器占用率显示前五个进程。同名进程分别统计。",
+            7 => "显示工作集最大的五个进程。共享内存可能计入多个进程。",
             _ => "显示本地时间、星期和日期，外圈保持静止。"
         };
-        BitmapSource? overlay = wallpaper ? null : mode == 4 ? CustomSample() : samples[mode - 1];
+        BitmapSource? overlay = wallpaper ? null : mode == 4 ? CustomSample() : samples[mode > 4 ? mode - 2 : mode - 1];
         Preview.ImageSource = Compose(image, Zoom.Value, wallpaper ? 1 : Backdrop.Value / 100, overlay);
         PreviewHint.Text = wallpaper ? "壁纸预览    ·    480 × 480" : "示例数据    ·    480 × 480";
         UpdateHint();

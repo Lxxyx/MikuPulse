@@ -140,22 +140,19 @@ Probe probe(int i) {
 struct Network {
     Probe result[serviceCount + 1];
     future<Probe> jobs[serviceCount + 1];
-    ULONGLONG next = 0;
+    ULONGLONG next[serviceCount + 1] = {};
     unique_ptr<Bitmap> flag;
     wstring name;
 
     // 每分钟并发发起一轮请求。只取已完成的结果，避免阻塞绘图。
     void update(bool region, int services) {
         auto now = GetTickCount64();
-        if (now >= next) {
-            for (int i = 0; i <= serviceCount; i++) {
-                if ((i == 0 ? region : (services & (1 << (i - 1)))) && !jobs[i].valid()) {
-                    jobs[i] = async(launch::async, probe, i);
-                }
-            }
-            next = now + 60000;
-        }
         for (int i = 0; i <= serviceCount; i++) {
+            bool wanted = i == 0 ? region : (services & (1 << (i - 1))) != 0;
+            if (wanted && now >= next[i] && !jobs[i].valid()) {
+                jobs[i] = async(launch::async, probe, i);
+                next[i] = now + 60000;
+            }
             if (!jobs[i].valid() ||
                 (jobs[i].wait_for(chrono::seconds(0)) != future_status::ready)) {
                 continue;
