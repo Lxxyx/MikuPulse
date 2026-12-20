@@ -70,6 +70,8 @@ public partial class MainWindow : Window
         Startup.IsChecked = run.GetValue("MikuPulse") != null;
         Loaded += (_, _) => Safe(() =>
         {
+            StartupReset.IsChecked = !File.Exists("startup-reset.txt") ||
+                File.ReadAllText("startup-reset.txt").Trim() != "0";
             if (File.Exists(Catalog))
                 items.AddRange(JsonSerializer.Deserialize<List<Preset>>(File.ReadAllText(Catalog))!);
             if (items.Count == 0)
@@ -538,6 +540,19 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool IsWindowVisible(IntPtr window);
 
+    void SetStartupReset(object sender, RoutedEventArgs e) => Safe(() =>
+        Preset.Write("startup-reset.txt", StartupReset.IsChecked == true ? "1" : "0"));
+
+    void ResetScreen(object sender, RoutedEventArgs e) => Safe(() =>
+    {
+        if (NotifyTray(0x0111, 5))
+        {
+            ResetScreenButton.IsEnabled = false;
+            Status.Text = "正在重置长屏…";
+        }
+        else UpdateStatus();
+    });
+
     void Reconnect(object sender, RoutedEventArgs e) => Safe(() =>
     {
         if (!NotifyTray(0x0111, 2) && FindEngine() == null) Process.Start(Engine);
@@ -623,13 +638,16 @@ public partial class MainWindow : Window
         }
         catch (IOException) { }
         bool online = engine != null && applied == $"{engine.Id} {revision}";
-        CaseStatus.Text = engine == null ? "后台未运行" : online ? "已连接" : "等待连接";
+        ResetScreenButton.IsEnabled = online;
+        CaseStatus.Text = engine == null ? "后台未运行" : online ? "已连接" :
+            applied == "resetting" ? "正在重置" : "等待连接";
         CaseLight.Fill = (Brush)FindResource(online ? "Accent" : "Neutral");
         Dot.Fill = online ? Brushes.SeaGreen : Brushes.DarkGoldenrod;
         string name = items.FirstOrDefault(p => p.Current)?.Name ?? "MikuPulse";
         Status.Text = engine == null ? "后台未运行，点击右侧重新连接" :
             online ? $"已连接  ·  {name}" :
             applied == "busy" ? "请先退出 AIGO" :
+            applied == "resetting" ? "正在重置长屏，稍后恢复预设…" :
             applied == "offline" ? "设备未连接，正在重试…" : "正在连接或同步画面…";
         Status.ToolTip = Status.Text;
     }

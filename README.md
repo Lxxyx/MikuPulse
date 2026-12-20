@@ -2,6 +2,8 @@
 
 # MikuPulse
 
+**升级提示** 默认开启「启动时重置长屏」，会恢复机箱长屏出厂设置，可能清除屏内素材。如需保留，请先关闭旧版设置窗口并从托盘退出后台，打开新版后在侧边栏关闭此选项，再应用预设。
+
 [下载 Windows 11 x64 版](https://github.com/Lxxyx/MikuPulse/releases/latest) · [English](README.en.md) · [使用与构建](docs/guide.md)
 
 为爱国者大岚机箱的 1920 × 462 USB 屏更换壁纸，实时显示硬件状态、网速和服务延迟。内置两套初音预设，也可以导入自己的图片。

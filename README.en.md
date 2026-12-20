@@ -2,6 +2,8 @@
 
 # MikuPulse
 
+**Upgrade warning** The background process factory resets the case display on its first connection after each launch by default. This may erase onboard media. To keep it, close the old settings window and quit the tray app before upgrading. Turn off “启动时重置长屏” in the sidebar before applying a preset.
+
 [Download for Windows 11 x64](https://github.com/Lxxyx/MikuPulse/releases/latest) · [中文](README.md)
 
 Set a wallpaper and show live hardware stats, network speeds and service latency on the Aigo Dalan 1920 × 462 USB display. Choose from two Miku presets or import your own image.

@@ -12,8 +12,9 @@ namespace Tray {
 constexpr UINT callback = WM_APP + 1, refresh = WM_APP + 2;
 constexpr wchar_t windowClass[] = L"MikuPulse.Tray";
 constexpr wchar_t runKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-enum Action { Open = 1, Reconnect, Startup, Quit, FirstPreset = 100 };
-enum State { Connecting, Online, Offline, Occupied };
+enum Action { Open = 1, Reconnect, Startup, Quit, ResetPanel, FirstPreset = 100 };
+enum State { Connecting, Online, Offline, Occupied, Resetting };
+atomic<bool> resetRequested{false};
 atomic<bool> editingStorage{false};
 atomic<bool> reconnect{false}, stopping{false};
 HWND window;
@@ -53,6 +54,7 @@ void readChoices() {
 
 void updateIcon(DWORD operation = NIM_MODIFY) {
     const wchar_t* status = state == Occupied ? L"AIGO 正在运行" :
+                            state == Resetting ? L"正在重置机箱长屏" :
                             state == Offline ? L"设备未连接" :
                             state == Connecting ? L"正在连接" :
                             L"已连接";
@@ -121,6 +123,9 @@ void execute(UINT action) {
     switch (action) {
     case Open: openEditor(); break;
     case Reconnect: reconnect = true; break;
+    case ResetPanel:
+        if (state == Online) resetRequested = true;
+        break;
     case Startup: toggleStartup(); break;
     case Quit: DestroyWindow(window); break;
     default:
@@ -147,6 +152,7 @@ void showMenu() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, Desktop::visible ? MF_CHECKED : MF_STRING, Desktop::Toggle, L"桌面看板");
     AppendMenuW(menu, MF_STRING, Reconnect, L"重新连接设备");
+    AppendMenuW(menu, state == Online ? MF_STRING : MF_GRAYED, ResetPanel, L"重置长屏（恢复出厂）");
     AppendMenuW(menu, startsAtLogin() ? MF_CHECKED : MF_STRING, Startup, L"登录时自动启动");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, Quit, L"退出后台");

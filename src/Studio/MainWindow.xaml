@@ -85,6 +85,8 @@
                         </UniformGrid>
                         <Separator Background="{DynamicResource ControlLine}" Margin="0,0,0,15" />
                         <CheckBox x:Name="Startup" Content="登录时自动启动" Click="SetStartup" ToolTip="只启动后台程序，不打开设置窗口" />
+                        <CheckBox x:Name="StartupReset" Content="启动时重置长屏" Click="SetStartupReset" Margin="0,10,0,0"
+                            ToolTip="每次后台启动时将机箱长屏恢复出厂，可能清除屏内素材。约 10 秒后自动恢复已应用的预设。"/>
                     </StackPanel>
                     <DockPanel DockPanel.Dock="Top" x:Name="CaseList">
                         <DockPanel DockPanel.Dock="Top" Margin="9,0,3,6">
@@ -330,12 +332,14 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse Width="9" Height="9" x:Name="Dot" Fill="#8C9BA5" Margin="1,0,8,0" />
-                        <TextBlock x:Name="Status" Text="正在检查设备" MaxWidth="300" VerticalAlignment="Center"
+                        <TextBlock x:Name="Status" Text="正在检查设备" MaxWidth="236" VerticalAlignment="Center"
                             TextTrimming="CharacterEllipsis" />
                         <Button Click="Reconnect" ToolTip="重新连接小屏" BorderBrush="Transparent"
                             Background="Transparent" Padding="9,6">
                             <TextBlock Style="{StaticResource Icon}" Text="" />
                         </Button>
+                        <Button x:Name="ResetScreenButton" Content="重置长屏" Click="ResetScreen" Padding="10,5"
+                            ToolTip="立即恢复机箱长屏出厂设置，可能清除屏内素材。重启后自动恢复已应用的预设。"/>
                     </StackPanel>
                 </DockPanel>
             </Grid>

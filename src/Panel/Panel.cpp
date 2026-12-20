@@ -268,8 +268,7 @@ bool loadPreset(Canvas& screen) {
 
 // 断开后保留托盘，用户可以直接重连，不需要重启程序。
 bool wakeScreen() {
-    if (!connectLCD() || !command("POST conn") ||
-        !command("POST power", R"({"event":"resume"})")) return false;
+    if (!command("POST power", R"({"event":"resume"})")) return false;
     Sleep(300);
     if (!command("STATE all", R"({"heartbeat":1})") ||
         !command("POST realtimeDisplay", R"({"enable":true})")) return false;
@@ -280,8 +279,23 @@ bool wakeScreen() {
 void disconnect(Tray::State state) {
     if (dev != INVALID_HANDLE_VALUE) CloseHandle(dev);
     dev = INVALID_HANDLE_VALUE;
-    ofstream("applied.txt") << (state == Tray::Occupied ? "busy" : "offline");
+    ofstream("applied.txt") << (state == Tray::Occupied ? "busy" :
+                                state == Tray::Resetting ? "resetting" : "offline");
     PostMessageW(Tray::window, Tray::refresh, state, 0);
+}
+
+// 长屏恢复出厂后会从 USB 总线上消失约 9 秒。即使回执丢失也只发一次，
+// 等待结束后沿用普通连接流程，重新加载当前预设。水冷屏由独立线程驱动。
+void resetPanel() {
+    if (command("POST realtimeDisplay", R"({"enable":false})")) {
+        Sleep(300);
+        if (!command("POST recovery", R"({"enable":true})"))
+            logmsg("Recovery not acknowledged; reconnecting without repeating reset");
+    } else {
+        logmsg("Failed to stop realtime display; skipping recovery");
+    }
+    disconnect(Tray::Resetting);
+    seq = 0;
 }
 
 // 按实际经过的时间确定进度。USB 慢时跳过中间帧，不排队补发过时的数据。
@@ -317,9 +331,12 @@ void displayLoop() {
     vector<B> jpg;
     ULONGLONG retry = 0, heartbeat = 0, due = 0;
     bool first = true;
+    bool startup = true;
+    ULONGLONG resetUntil = 0;
     while (!Tray::stopping) {
         auto now = GetTickCount64();
-        if (Tray::reconnect.exchange(false)) {
+        bool manualReset = Tray::resetRequested.exchange(false);
+        if (Tray::reconnect.exchange(false) || manualReset) {
             disconnect(Tray::Connecting);
             retry = 0;
         }
@@ -335,14 +352,28 @@ void displayLoop() {
             if (selected >> 20) Desktop::publishNetwork(screen.net);
         }
         if (dev == INVALID_HANDLE_VALUE) {
-            if (now < retry) {
+            if (now < retry || now < resetUntil) {
                 Sleep(200);
                 continue;
             }
             retry = now + 5000;
-            if (running(L"AIGO.exe")) {
+            if (running(L"AIGO.exe", L"AIGO Control Hub.exe")) {
                 disconnect(Tray::Occupied);
                 continue;
+            }
+            if (!connectLCD() || !command("POST conn")) {
+                disconnect(Tray::Offline);
+                continue;
+            }
+            if (startup || manualReset) {
+                startup = false;
+                int enabled = 1;
+                ifstream("startup-reset.txt") >> enabled;
+                if (manualReset || enabled) {
+                    resetPanel();
+                    resetUntil = GetTickCount64() + 10000;
+                    continue;
+                }
             }
             if (!wakeScreen()) {
                 disconnect(Tray::Offline);
@@ -356,7 +387,7 @@ void displayLoop() {
         // 设备心跳与预设的画面刷新间隔相互独立。
         if (now >= heartbeat) {
             heartbeat = now + 5000;
-            if (running(L"AIGO.exe")) {
+            if (running(L"AIGO.exe", L"AIGO Control Hub.exe")) {
                 disconnect(Tray::Occupied);
                 continue;
             }
